@@ -73,9 +73,25 @@ Open-Library/Google-Books catalog layer stay platform-agnostic behind it.
 - 2026-07-09 — Allysa: **yes to the Kindle hook** — import `My Clippings.txt`
   (the highlights file on every Kindle) as an early feature feeding the
   quotes-first angle.
+- 2026-07-09 — Allysa: **accounts + sync** — email signup so people keep
+  their stuff saved and synced across devices. Auth = **magic link + Google
+  + Apple**.
+- 2026-07-09 — Allysa: **books are first-class entities** — reading status
+  (reading / have read) tracked per book; quotes and notes attach to books.
+  Ebook capture automated where the source allows (Kindle now; Apple
+  Books/Kobo desktop later); manual entry always available for paper books.
 
-## Not yet started
+## Status
 
-No repo, no code. Next likely steps: pick the cross-platform framework, then
-feature map + data model sketch (event-log-based so stats/streaks/badges all
-derive from it), then a v0 scaffold.
+**v0 scaffold BUILT (2026-07-09)** — Flutter app at `app/` (iOS/Android/
+Windows targets): cream/terracotta/sage theme, event-log data model with
+streaks/yearly+lifetime stats/badges derived from it, Kindle My Clippings.txt
+import (idempotent, keeps original highlight dates), Open Library + Google
+Books catalog search, Library/Quotes/Stats screens, 44 tests green. Local
+git repo committed; GitHub repo pending (Allysa creates + grants PAT access).
+
+**Next build: accounts + sync** (her 2026-07-09 ask). Needs an architecture
+call first — backend choice (managed e.g. Supabase/Firebase vs. custom API),
+and note Apple sign-in requires an Apple Developer account ($99/yr, also
+needed anyway to ship iOS). v0's `Storage` seam in `app/lib/store/storage.dart`
+is where sync plugs in.
