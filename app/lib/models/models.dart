@@ -22,7 +22,8 @@ class Book {
     this.pageCount,
     this.source = Sources.manual,
     this.status = BookStatus.wantToRead,
-  });
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
   final String id;
   final String title;
@@ -32,6 +33,10 @@ class Book {
   final int? pageCount;
   final String source;
   BookStatus status;
+
+  /// Last local mutation, UTC. Sync resolves conflicts last-write-wins on
+  /// this, so the store bumps it on every change it makes to the book.
+  DateTime updatedAt;
 
   String get authorLine => authors.isEmpty ? 'Unknown author' : authors.join(', ');
 
@@ -44,6 +49,7 @@ class Book {
         if (pageCount != null) 'pageCount': pageCount,
         'source': source,
         'status': status.name,
+        'updatedAt': updatedAt.toUtc().toIso8601String(),
       };
 
   static Book fromJson(Map<String, dynamic> j) => Book(
@@ -55,11 +61,13 @@ class Book {
         pageCount: j['pageCount'] as int?,
         source: j['source'] as String? ?? Sources.manual,
         status: BookStatus.values.asNameMap()[j['status']] ?? BookStatus.wantToRead,
+        // Pre-sync documents have no updatedAt: epoch, so any synced copy wins.
+        updatedAt: j['updatedAt'] != null ? DateTime.parse(j['updatedAt'] as String) : null,
       );
 }
 
 class Quote {
-  const Quote({
+  Quote({
     required this.id,
     required this.text,
     required this.savedAt,
@@ -67,7 +75,8 @@ class Quote {
     this.attribution = '',
     this.location,
     this.source = Sources.manual,
-  });
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt ?? savedAt;
 
   final String id;
   final String text;
@@ -84,6 +93,10 @@ class Quote {
   final DateTime savedAt;
   final String source;
 
+  /// Last local mutation, UTC (defaults to savedAt). Sync compares this
+  /// against tombstones and remote copies, last-write-wins.
+  final DateTime updatedAt;
+
   Map<String, dynamic> toJson() => {
         'id': id,
         'text': text,
@@ -92,6 +105,7 @@ class Quote {
         if (location != null) 'location': location,
         'savedAt': savedAt.toIso8601String(),
         'source': source,
+        'updatedAt': updatedAt.toUtc().toIso8601String(),
       };
 
   static Quote fromJson(Map<String, dynamic> j) => Quote(
@@ -102,6 +116,7 @@ class Quote {
         location: j['location'] as String?,
         savedAt: DateTime.parse(j['savedAt'] as String),
         source: j['source'] as String? ?? Sources.manual,
+        updatedAt: j['updatedAt'] != null ? DateTime.parse(j['updatedAt'] as String) : null,
       );
 }
 

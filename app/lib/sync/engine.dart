@@ -1,0 +1,173 @@
+import '../models/models.dart';
+import '../store/store.dart';
+import 'remote.dart';
+
+/// What one sync round did — surfaced in the Account screen.
+class SyncReport {
+  const SyncReport({this.pushed = 0, this.pulled = 0});
+
+  final int pushed;
+  final int pulled;
+
+  bool get changedAnything => pushed > 0 || pulled > 0;
+}
+
+/// Full-state merge sync. Every round pulls all remote rows, resolves each
+/// id, and pushes only the rows where the local copy won (or the remote has
+/// never seen). Fine at personal-library scale — thousands of rows, three
+/// GETs — and it means there is no cursor state that can drift or corrupt.
+///
+/// Resolution rules:
+///  - events: append-only union by id. No conflicts possible.
+///  - books/quotes: last-write-wins on the client-supplied `updatedAt`.
+///    Equal timestamps mean "same write" and are left alone.
+///  - quote deletions: tombstones (id → deletedAt). A tombstone beats a row
+///    it postdates; a row saved after the tombstone resurrects the quote.
+class SyncEngine {
+  SyncEngine(this.store, this.remote);
+
+  final MarginaliaStore store;
+  final SyncRemote remote;
+
+  Future<SyncReport> sync() async {
+    final remoteBooks = await remote.fetchBooks();
+    final remoteQuotes = await remote.fetchQuotes();
+    final remoteEvents = await remote.fetchEvents();
+
+    var pulled = 0;
+
+    // --- Books: LWW by updatedAt. (No local book deletion exists yet, but a
+    // remote tombstone is honored so the schema can grow into it.)
+    final pushBooks = <RemoteRow>[];
+    final booksById = {for (final b in store.books) b.id: b};
+    final remoteBookIds = <String>{};
+    for (final row in remoteBooks) {
+      remoteBookIds.add(row.id);
+      final local = booksById[row.id];
+      if (row.deleted) {
+        if (local != null) {
+          if (row.updatedAt.isAfter(local.updatedAt)) {
+            store.books.remove(local);
+            pulled++;
+          } else {
+            pushBooks.add(_bookRow(local));
+          }
+        }
+        continue;
+      }
+      if (local == null) {
+        store.books.add(Book.fromJson(row.data));
+        pulled++;
+      } else if (row.updatedAt.isAfter(local.updatedAt)) {
+        store.books[store.books.indexOf(local)] = Book.fromJson(row.data);
+        pulled++;
+      } else if (local.updatedAt.isAfter(row.updatedAt)) {
+        pushBooks.add(_bookRow(local));
+      }
+    }
+    pushBooks.addAll([
+      for (final b in store.books)
+        if (!remoteBookIds.contains(b.id)) _bookRow(b),
+    ]);
+
+    // --- Quotes: LWW + tombstones.
+    final pushQuotes = <RemoteRow>[];
+    final quotesById = {for (final q in store.quotes) q.id: q};
+    final remoteQuoteIds = <String>{};
+    for (final row in remoteQuotes) {
+      remoteQuoteIds.add(row.id);
+      final tomb = store.quoteTombstones[row.id];
+      final local = quotesById[row.id];
+      if (row.deleted) {
+        if (local != null) {
+          if (row.updatedAt.isAfter(local.updatedAt)) {
+            store.quotes.remove(local);
+            store.quoteTombstones[row.id] = row.updatedAt;
+            pulled++;
+          } else {
+            // Saved again after the remote deletion: local copy wins.
+            pushQuotes.add(_quoteRow(local));
+          }
+        } else if (tomb == null) {
+          // Deleted elsewhere, never seen here — remember that.
+          store.quoteTombstones[row.id] = row.updatedAt;
+        }
+        continue;
+      }
+      if (tomb != null) {
+        if (tomb.isAfter(row.updatedAt)) {
+          pushQuotes.add(_tombstoneRow(row.id, tomb));
+        } else {
+          // The quote was re-saved elsewhere after our deletion: resurrect.
+          store.quotes.add(Quote.fromJson(row.data));
+          store.quoteTombstones.remove(row.id);
+          pulled++;
+        }
+        continue;
+      }
+      if (local == null) {
+        store.quotes.add(Quote.fromJson(row.data));
+        pulled++;
+      } else if (row.updatedAt.isAfter(local.updatedAt)) {
+        store.quotes[store.quotes.indexOf(local)] = Quote.fromJson(row.data);
+        pulled++;
+      } else if (local.updatedAt.isAfter(row.updatedAt)) {
+        pushQuotes.add(_quoteRow(local));
+      }
+    }
+    pushQuotes.addAll([
+      for (final q in store.quotes)
+        if (!remoteQuoteIds.contains(q.id)) _quoteRow(q),
+    ]);
+    // Tombstones the remote has no row for at all (deleted before the first
+    // sync): push them anyway so a device that DOES hold the quote deletes it.
+    pushQuotes.addAll([
+      for (final e in store.quoteTombstones.entries)
+        if (!remoteQuoteIds.contains(e.key)) _tombstoneRow(e.key, e.value),
+    ]);
+
+    // --- Events: union by id.
+    final localEventIds = {for (final e in store.events) e.id};
+    final remoteEventIds = <String>{};
+    var eventsPulled = false;
+    for (final row in remoteEvents) {
+      remoteEventIds.add(row.id);
+      if (localEventIds.contains(row.id)) continue;
+      final e = ReadingEvent.fromJson(row.data);
+      if (e != null) {
+        store.events.add(e);
+        pulled++;
+        eventsPulled = true;
+      }
+    }
+    final pushEvents = [
+      for (final e in store.events)
+        if (!remoteEventIds.contains(e.id))
+          RemoteRow(id: e.id, data: e.toJson(), updatedAt: e.at.toUtc()),
+    ];
+    if (eventsPulled) {
+      store.events.sort((a, b) => a.at.compareTo(b.at));
+      store.quotes.sort((a, b) => b.savedAt.compareTo(a.savedAt));
+    }
+
+    if (pushBooks.isNotEmpty) await remote.upsertBooks(pushBooks);
+    if (pushQuotes.isNotEmpty) await remote.upsertQuotes(pushQuotes);
+    if (pushEvents.isNotEmpty) await remote.insertEvents(pushEvents);
+
+    if (pulled > 0) await store.persistAfterSync();
+
+    return SyncReport(
+      pushed: pushBooks.length + pushQuotes.length + pushEvents.length,
+      pulled: pulled,
+    );
+  }
+
+  RemoteRow _bookRow(Book b) =>
+      RemoteRow(id: b.id, data: b.toJson(), updatedAt: b.updatedAt.toUtc());
+
+  RemoteRow _quoteRow(Quote q) =>
+      RemoteRow(id: q.id, data: q.toJson(), updatedAt: q.updatedAt.toUtc());
+
+  RemoteRow _tombstoneRow(String id, DateTime at) =>
+      RemoteRow(id: id, data: {'id': id}, updatedAt: at.toUtc(), deleted: true);
+}

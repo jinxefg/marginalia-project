@@ -88,6 +88,10 @@ Open-Library/Google-Books catalog layer stay platform-agnostic behind it.
   live iOS widget (widgets require native). Native iOS/TestFlight resumes
   if/when the $99 makes sense.
 
+- 2026-07-09 — Allysa: **backend = Supabase** ("Go with supabase please!").
+  Managed auth + Postgres over a custom API. Magic link + Google from day
+  one; Apple sign-in stays parked with the $99 developer account. Free tier.
+
 ## Status
 
 **v0 scaffold BUILT (2026-07-09)** — Flutter app at `app/` (iOS/Android/
@@ -105,8 +109,15 @@ cap — plenty for an event log until sync replaces it). Branded PWA shell:
 manifest + iOS meta + Lora quote-mark icons. Data lives per-browser until
 sync lands — one more reason accounts + sync is next.
 
-**Next build: accounts + sync** (her 2026-07-09 ask). Needs an architecture
-call first — backend choice (managed e.g. Supabase/Firebase vs. custom API),
-and note Apple sign-in requires an Apple Developer account ($99/yr, also
-needed anyway to ship iOS). v0's `Storage` seam in `app/lib/store/storage.dart`
-is where sync plugs in.
+**Accounts + sync BUILT, dormant (2026-07-09)** — the Supabase sync layer is
+in the app: Account tab (magic-link + Google sign-in), full-state merge sync
+(event log unions by id — append-only, conflict-free; books/quotes resolve
+last-write-wins on a client `updatedAt`; quote deletions propagate via
+tombstones), `supabase/schema.sql` (three RLS-guarded tables) and
+`supabase/SETUP.md` (her walkthrough). Keys are injected at build time via
+`--dart-define` — nothing in git; built without them the app runs local-only
+exactly as before. **Waiting on Allysa:** create the free Supabase project,
+run schema.sql, set the auth URLs, send Project URL + anon key → then the
+PWA gets rebuilt with keys and sync goes live. Google button additionally
+needs the Google OAuth provider configured in the dashboard (optional,
+later); magic links work with zero extra config.

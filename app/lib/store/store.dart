@@ -17,6 +17,10 @@ class MarginaliaStore extends ChangeNotifier {
   final List<Quote> quotes = [];
   final List<ReadingEvent> events = [];
 
+  /// Deleted quote ids → when they were deleted (UTC). Kept so sync can
+  /// propagate deletions instead of resurrecting the quote from a peer.
+  final Map<String, DateTime> quoteTombstones = {};
+
   bool _loaded = false;
   bool get loaded => _loaded;
 
@@ -38,6 +42,9 @@ class MarginaliaStore extends ChangeNotifier {
               .map((j) => ReadingEvent.fromJson((j as Map).cast()))
               .whereType<ReadingEvent>(),
         );
+        (doc['quoteTombstones'] as Map? ?? const {}).forEach(
+          (id, at) => quoteTombstones[id as String] = DateTime.parse(at as String),
+        );
       } catch (e) {
         // A corrupt document shouldn't brick the app; start empty and the
         // next save rewrites it. The old file survives until then.
@@ -54,7 +61,18 @@ class MarginaliaStore extends ChangeNotifier {
       'books': [for (final b in books) b.toJson()],
       'quotes': [for (final q in quotes) q.toJson()],
       'events': [for (final e in events) e.toJson()],
+      'quoteTombstones': {
+        for (final e in quoteTombstones.entries)
+          e.key: e.value.toUtc().toIso8601String(),
+      },
     }));
+  }
+
+  /// For the sync engine: it mutates books/quotes/events/tombstones directly
+  /// after a merge, then calls this to write the result and repaint the UI.
+  Future<void> persistAfterSync() async {
+    await _persist();
+    notifyListeners();
   }
 
   void _record(ReadingEventType type, {String? bookId, Map<String, dynamic> data = const {}, DateTime? at}) {
@@ -68,6 +86,7 @@ class MarginaliaStore extends ChangeNotifier {
   }
 
   Future<Book> addBook(Book book) async {
+    book.updatedAt = DateTime.now().toUtc();
     books.add(book);
     _record(ReadingEventType.bookAdded, bookId: book.id);
     await _persist();
@@ -78,6 +97,7 @@ class MarginaliaStore extends ChangeNotifier {
   Future<void> setStatus(Book book, BookStatus status) async {
     if (book.status == status) return;
     book.status = status;
+    book.updatedAt = DateTime.now().toUtc();
     switch (status) {
       case BookStatus.reading:
         _record(ReadingEventType.started, bookId: book.id);
@@ -133,7 +153,9 @@ class MarginaliaStore extends ChangeNotifier {
 
   Future<void> deleteQuote(Quote q) async {
     quotes.remove(q);
-    // The quoteSaved event stays: history is append-only.
+    // The quoteSaved event stays: history is append-only. The tombstone
+    // lets sync delete the quote on other devices instead of pulling it back.
+    quoteTombstones[q.id] = DateTime.now().toUtc();
     await _persist();
     notifyListeners();
   }

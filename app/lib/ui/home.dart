@@ -2,15 +2,18 @@ import 'package:flutter/material.dart';
 
 import '../catalog/catalog.dart';
 import '../store/store.dart';
+import '../sync/sync_service.dart';
+import 'account_screen.dart';
 import 'library_screen.dart';
 import 'quotes_screen.dart';
 import 'stats_screen.dart';
 
 class HomeShell extends StatefulWidget {
-  const HomeShell({super.key, required this.store, required this.catalog});
+  const HomeShell({super.key, required this.store, required this.catalog, this.sync});
 
   final MarginaliaStore store;
   final BookCatalog catalog;
+  final SyncService? sync;
 
   @override
   State<HomeShell> createState() => _HomeShellState();
@@ -28,6 +31,7 @@ class _HomeShellState extends State<HomeShell> {
           LibraryScreen(store: widget.store, catalog: widget.catalog),
           QuotesScreen(store: widget.store),
           StatsScreen(store: widget.store),
+          AccountScreen(sync: widget.sync),
         ],
       ),
       bottomNavigationBar: NavigationBar(
@@ -48,6 +52,11 @@ class _HomeShellState extends State<HomeShell> {
             icon: Icon(Icons.insights_outlined),
             selectedIcon: Icon(Icons.insights),
             label: 'Stats',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline),
+            selectedIcon: Icon(Icons.person),
+            label: 'Account',
           ),
         ],
       ),

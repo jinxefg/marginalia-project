@@ -12,7 +12,7 @@ class _FakeCatalog implements BookCatalog {
 }
 
 void main() {
-  testWidgets('app boots and all three tabs render', (tester) async {
+  testWidgets('app boots and all four tabs render', (tester) async {
     final store = MarginaliaStore(InMemoryStorage());
     await store.load();
     await store.addBook(Book(id: newId(), title: 'Piranesi', authors: const ['Susanna Clarke']));
@@ -39,5 +39,10 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     expect(find.text('First Margin'), findsOneWidget);
+
+    // Account tab — no sync service in this build, so the dormant copy shows.
+    await tester.tap(find.text('Account'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Sync is not switched on'), findsOneWidget);
   });
 }
