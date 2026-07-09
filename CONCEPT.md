@@ -81,6 +81,13 @@ Open-Library/Google-Books catalog layer stay platform-agnostic behind it.
   Ebook capture automated where the source allows (Kindle now; Apple
   Books/Kobo desktop later); manual entry always available for paper books.
 
+- 2026-07-09 — Allysa: **web/PWA is the delivery path for her iPhone** — no
+  budget for the $99 Apple Developer account and no Mac for the free 7-day
+  sideload, so the app ships as a Flutter web build pinned to the homescreen
+  (Add to Home Screen). She accepted the trade-off: pinned app icon, not a
+  live iOS widget (widgets require native). Native iOS/TestFlight resumes
+  if/when the $99 makes sense.
+
 ## Status
 
 **v0 scaffold BUILT (2026-07-09)** — Flutter app at `app/` (iOS/Android/
@@ -89,6 +96,14 @@ streaks/yearly+lifetime stats/badges derived from it, Kindle My Clippings.txt
 import (idempotent, keeps original highlight dates), Open Library + Google
 Books catalog search, Library/Quotes/Stats screens, 44 tests green. Local
 git repo committed; GitHub repo pending (Allysa creates + grants PAT access).
+
+**Web/PWA LIVE (2026-07-09)** — https://jinxefg.github.io/marginalia/
+(deployed from `jinxefg.github.io` repo, `marginalia/` dir; source of truth
+`app/` @ marginalia-project main). Storage is platform-split behind the
+`Storage` seam: JSON file on io targets, browser localStorage on web (~5MB
+cap — plenty for an event log until sync replaces it). Branded PWA shell:
+manifest + iOS meta + Lora quote-mark icons. Data lives per-browser until
+sync lands — one more reason accounts + sync is next.
 
 **Next build: accounts + sync** (her 2026-07-09 ask). Needs an architecture
 call first — backend choice (managed e.g. Supabase/Firebase vs. custom API),
