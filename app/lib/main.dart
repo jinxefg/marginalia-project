@@ -8,7 +8,7 @@ import 'ui/home.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  final store = MarginaliaStore(JsonFileStorage());
+  final store = MarginaliaStore(defaultStorage());
   store.load();
   runApp(MarginaliaApp(store: store, catalog: MergedCatalog.live()));
 }
