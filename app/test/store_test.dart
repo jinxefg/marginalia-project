@@ -1,0 +1,127 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:marginalia/import/kindle_clippings.dart';
+import 'package:marginalia/models/models.dart';
+import 'package:marginalia/store/storage.dart';
+import 'package:marginalia/store/store.dart';
+
+const clippingsFile = '''
+The Dispossessed (Ursula K. Le Guin)
+- Your Highlight on page 42 | location 640-642 | Added on Sunday, March 3, 2024 11:15:32 PM
+
+You cannot buy the revolution.
+==========
+The Dispossessed (Ursula K. Le Guin)
+- Your Highlight on page 90 | location 1301-1305 | Added on Monday, March 4, 2024 8:10:00 AM
+
+To be whole is to be part.
+==========
+Piranesi (Clarke, Susanna)
+- Your Bookmark on page 77 | location 1100 | Added on Sunday, March 3, 2024 9:01:02 AM
+
+==========
+''';
+
+void main() {
+  test('addBook records an event and persists a loadable document', () async {
+    final storage = InMemoryStorage();
+    final store = MarginaliaStore(storage);
+    await store.load();
+
+    await store.addBook(Book(id: newId(), title: 'Piranesi', authors: const ['Susanna Clarke']));
+    expect(store.events.single.type, ReadingEventType.bookAdded);
+
+    final reloaded = MarginaliaStore(storage);
+    await reloaded.load();
+    expect(reloaded.books.single.title, 'Piranesi');
+    expect(reloaded.events.single.type, ReadingEventType.bookAdded);
+  });
+
+  test('status changes log started/finished events, but not back-to-shelf', () async {
+    final store = MarginaliaStore(InMemoryStorage());
+    await store.load();
+    final book = await store.addBook(Book(id: newId(), title: 'B'));
+
+    await store.setStatus(book, BookStatus.reading);
+    await store.setStatus(book, BookStatus.finished);
+    await store.setStatus(book, BookStatus.wantToRead);
+
+    final types = store.events.map((e) => e.type).toList();
+    expect(types, [
+      ReadingEventType.bookAdded,
+      ReadingEventType.started,
+      ReadingEventType.finished,
+    ]);
+  });
+
+  test('kindle import creates books + quotes with original dates', () async {
+    final store = MarginaliaStore(InMemoryStorage());
+    await store.load();
+
+    final (quotesAdded, booksAdded) =
+        await store.importKindleClippings(parseMyClippings(clippingsFile));
+
+    expect(quotesAdded, 2); // bookmark ignored
+    expect(booksAdded, 1); // both highlights are the same book
+    expect(store.books.single.title, 'The Dispossessed');
+    expect(store.books.single.source, Sources.kindle);
+
+    final quote = store.quotes.firstWhere((q) => q.text.contains('revolution'));
+    expect(quote.attribution, 'Ursula K. Le Guin, The Dispossessed');
+    expect(quote.location, 'page 42 · loc 640-642');
+    expect(quote.savedAt, DateTime(2024, 3, 3, 23, 15, 32));
+    expect(quote.source, Sources.kindle);
+
+    // Events carry the highlight's original date → history feeds stats.
+    final saveEvents =
+        store.events.where((e) => e.type == ReadingEventType.quoteSaved);
+    expect(saveEvents.map((e) => e.at.year), everyElement(2024));
+  });
+
+  test('re-importing the same file is a no-op (idempotent)', () async {
+    final store = MarginaliaStore(InMemoryStorage());
+    await store.load();
+    final clippings = parseMyClippings(clippingsFile);
+
+    await store.importKindleClippings(clippings);
+    final (again, booksAgain) = await store.importKindleClippings(clippings);
+
+    expect(again, 0);
+    expect(booksAgain, 0);
+    expect(store.quotes, hasLength(2));
+    expect(store.books, hasLength(1));
+  });
+
+  test('import matches existing books case-insensitively', () async {
+    final store = MarginaliaStore(InMemoryStorage());
+    await store.load();
+    final existing = await store.addBook(
+      Book(id: newId(), title: 'the dispossessed', authors: const ['Ursula K. Le Guin']),
+    );
+
+    final (_, booksAdded) =
+        await store.importKindleClippings(parseMyClippings(clippingsFile));
+    expect(booksAdded, 0);
+    expect(store.quotes.first.bookId, existing.id);
+  });
+
+  test('corrupt persisted document loads as empty instead of crashing', () async {
+    final storage = InMemoryStorage();
+    await storage.write('{definitely not json');
+    final store = MarginaliaStore(storage);
+    await store.load();
+    expect(store.loaded, isTrue);
+    expect(store.books, isEmpty);
+  });
+
+  test('deleting a quote keeps its history event', () async {
+    final store = MarginaliaStore(InMemoryStorage());
+    await store.load();
+    final q = await store.addQuote(text: 'Keep me honest.');
+    await store.deleteQuote(q);
+    expect(store.quotes, isEmpty);
+    expect(
+      store.events.where((e) => e.type == ReadingEventType.quoteSaved),
+      hasLength(1),
+    );
+  });
+}

@@ -1,0 +1,163 @@
+/// Core domain types. Pure Dart — no Flutter imports — so everything here
+/// is trivially unit-testable and reusable if a backend appears later.
+library;
+
+/// Where a record came from.
+abstract final class Sources {
+  static const manual = 'manual';
+  static const catalog = 'catalog'; // Open Library / Google Books
+  static const kindle = 'kindle'; // My Clippings.txt import
+  static const goodreads = 'goodreads'; // CSV import (future)
+}
+
+enum BookStatus { wantToRead, reading, finished }
+
+class Book {
+  Book({
+    required this.id,
+    required this.title,
+    this.authors = const [],
+    this.isbn13,
+    this.coverUrl,
+    this.pageCount,
+    this.source = Sources.manual,
+    this.status = BookStatus.wantToRead,
+  });
+
+  final String id;
+  final String title;
+  final List<String> authors;
+  final String? isbn13;
+  final String? coverUrl;
+  final int? pageCount;
+  final String source;
+  BookStatus status;
+
+  String get authorLine => authors.isEmpty ? 'Unknown author' : authors.join(', ');
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'authors': authors,
+        if (isbn13 != null) 'isbn13': isbn13,
+        if (coverUrl != null) 'coverUrl': coverUrl,
+        if (pageCount != null) 'pageCount': pageCount,
+        'source': source,
+        'status': status.name,
+      };
+
+  static Book fromJson(Map<String, dynamic> j) => Book(
+        id: j['id'] as String,
+        title: j['title'] as String,
+        authors: (j['authors'] as List? ?? const []).cast<String>(),
+        isbn13: j['isbn13'] as String?,
+        coverUrl: j['coverUrl'] as String?,
+        pageCount: j['pageCount'] as int?,
+        source: j['source'] as String? ?? Sources.manual,
+        status: BookStatus.values.asNameMap()[j['status']] ?? BookStatus.wantToRead,
+      );
+}
+
+class Quote {
+  const Quote({
+    required this.id,
+    required this.text,
+    required this.savedAt,
+    this.bookId,
+    this.attribution = '',
+    this.location,
+    this.source = Sources.manual,
+  });
+
+  final String id;
+  final String text;
+
+  /// Who/what it's from, as displayed ("Ursula K. Le Guin, The Dispossessed").
+  final String attribution;
+
+  /// Optional link to a book in the library.
+  final String? bookId;
+
+  /// Kindle page/location string ("page 84" / "location 1204-1210").
+  final String? location;
+
+  final DateTime savedAt;
+  final String source;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'text': text,
+        'attribution': attribution,
+        if (bookId != null) 'bookId': bookId,
+        if (location != null) 'location': location,
+        'savedAt': savedAt.toIso8601String(),
+        'source': source,
+      };
+
+  static Quote fromJson(Map<String, dynamic> j) => Quote(
+        id: j['id'] as String,
+        text: j['text'] as String,
+        attribution: j['attribution'] as String? ?? '',
+        bookId: j['bookId'] as String?,
+        location: j['location'] as String?,
+        savedAt: DateTime.parse(j['savedAt'] as String),
+        source: j['source'] as String? ?? Sources.manual,
+      );
+}
+
+/// Every meaningful action is an event. Streaks, yearly + lifetime stats,
+/// and badges are all pure functions over this log — one source of truth,
+/// so a stat can never disagree with the history that produced it.
+enum ReadingEventType {
+  bookAdded,
+  started,
+  sessionLogged, // data: {'pages': int}
+  finished,
+  quoteSaved, // data: {'quoteId': String}
+  rated, // data: {'rating': int 1..5}
+}
+
+class ReadingEvent {
+  const ReadingEvent({
+    required this.id,
+    required this.at,
+    required this.type,
+    this.bookId,
+    this.data = const {},
+  });
+
+  final String id;
+  final DateTime at;
+  final ReadingEventType type;
+  final String? bookId;
+  final Map<String, dynamic> data;
+
+  int get pages => (data['pages'] as num?)?.toInt() ?? 0;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'at': at.toIso8601String(),
+        'type': type.name,
+        if (bookId != null) 'bookId': bookId,
+        if (data.isNotEmpty) 'data': data,
+      };
+
+  static ReadingEvent? fromJson(Map<String, dynamic> j) {
+    final type = ReadingEventType.values.asNameMap()[j['type']];
+    if (type == null) return null; // forward-compat: skip unknown event types
+    return ReadingEvent(
+      id: j['id'] as String,
+      at: DateTime.parse(j['at'] as String),
+      type: type,
+      bookId: j['bookId'] as String?,
+      data: (j['data'] as Map?)?.cast<String, dynamic>() ?? const {},
+    );
+  }
+}
+
+/// Monotonic-ish unique id without a uuid dependency.
+String newId() {
+  final t = DateTime.now().microsecondsSinceEpoch.toRadixString(36);
+  final r = (DateTime.now().hashCode ^ Object().hashCode).toUnsigned(20).toRadixString(36);
+  return '$t-$r';
+}

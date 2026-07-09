@@ -1,0 +1,383 @@
+import 'package:flutter/material.dart';
+
+import '../catalog/catalog.dart';
+import '../models/models.dart';
+import '../store/store.dart';
+import '../theme.dart';
+
+class LibraryScreen extends StatelessWidget {
+  const LibraryScreen({super.key, required this.store, required this.catalog});
+
+  final MarginaliaStore store;
+  final BookCatalog catalog;
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Library')),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: () => _openAddBook(context),
+        icon: const Icon(Icons.add),
+        label: const Text('Add book'),
+      ),
+      body: ListenableBuilder(
+        listenable: store,
+        builder: (context, _) {
+          if (store.books.isEmpty) {
+            return const _EmptyState(
+              icon: Icons.menu_book_outlined,
+              message:
+                  'No books yet.\nAdd one by search, or import your Kindle highlights from the Quotes tab.',
+            );
+          }
+          final books = store.books.reversed.toList();
+          return ListView.separated(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+            itemCount: books.length,
+            separatorBuilder: (_, _) => const SizedBox(height: 8),
+            itemBuilder: (context, i) => _BookTile(
+              book: books[i],
+              store: store,
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  void _openAddBook(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => AddBookSheet(store: store, catalog: catalog),
+    );
+  }
+}
+
+class _BookTile extends StatelessWidget {
+  const _BookTile({required this.book, required this.store});
+
+  final Book book;
+  final MarginaliaStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final quoteCount = store.quotes.where((q) => q.bookId == book.id).length;
+    return Card(
+      child: ListTile(
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        leading: BookCover(url: book.coverUrl, width: 44),
+        title: Text(
+          book.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        subtitle: Text(
+          [book.authorLine, if (quoteCount > 0) '$quoteCount quote${quoteCount == 1 ? '' : 's'}'].join(' · '),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: _StatusChip(status: book.status),
+        onTap: () => showModalBottomSheet<void>(
+          context: context,
+          useSafeArea: true,
+          builder: (_) => BookSheet(book: book, store: store),
+        ),
+      ),
+    );
+  }
+}
+
+class _StatusChip extends StatelessWidget {
+  const _StatusChip({required this.status});
+
+  final BookStatus status;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, color) = switch (status) {
+      BookStatus.wantToRead => ('to read', MPalette.inkSoft),
+      BookStatus.reading => ('reading', MPalette.sageDeep),
+      BookStatus.finished => ('finished', MPalette.terracottaDark),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        border: Border.all(color: color),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Text(label, style: TextStyle(fontSize: 12, color: color)),
+    );
+  }
+}
+
+class BookCover extends StatelessWidget {
+  const BookCover({super.key, required this.url, this.width = 44});
+
+  final String? url;
+  final double width;
+
+  @override
+  Widget build(BuildContext context) {
+    final placeholder = Container(
+      width: width,
+      height: width * 1.5,
+      decoration: BoxDecoration(
+        color: MPalette.creamDeep,
+        border: Border.all(color: MPalette.line),
+        borderRadius: BorderRadius.circular(4),
+      ),
+      child: Icon(Icons.book_outlined, size: width * 0.5, color: MPalette.inkSoft),
+    );
+    if (url == null) return placeholder;
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(4),
+      child: Image.network(
+        url!,
+        width: width,
+        height: width * 1.5,
+        fit: BoxFit.cover,
+        errorBuilder: (_, _, _) => placeholder,
+      ),
+    );
+  }
+}
+
+/// Book detail sheet: change status, log a session.
+class BookSheet extends StatelessWidget {
+  const BookSheet({super.key, required this.book, required this.store});
+
+  final Book book;
+  final MarginaliaStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: ListenableBuilder(
+        listenable: store,
+        builder: (context, _) => Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                BookCover(url: book.coverUrl, width: 56),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        book.title,
+                        style: const TextStyle(
+                          fontFamily: 'Lora',
+                          fontSize: 19,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(book.authorLine, style: const TextStyle(color: MPalette.inkSoft)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 18),
+            SegmentedButton<BookStatus>(
+              segments: const [
+                ButtonSegment(value: BookStatus.wantToRead, label: Text('To read')),
+                ButtonSegment(value: BookStatus.reading, label: Text('Reading')),
+                ButtonSegment(value: BookStatus.finished, label: Text('Finished')),
+              ],
+              selected: {book.status},
+              onSelectionChanged: (s) => store.setStatus(book, s.first),
+            ),
+            const SizedBox(height: 14),
+            FilledButton.icon(
+              onPressed: () => _logSession(context),
+              icon: const Icon(Icons.timer_outlined),
+              label: const Text('Log reading session'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _logSession(BuildContext context) async {
+    final controller = TextEditingController();
+    final pages = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Log a session'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'Pages read'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.pop(context, int.tryParse(controller.text.trim())),
+            child: const Text('Log'),
+          ),
+        ],
+      ),
+    );
+    if (pages != null && pages > 0) {
+      await store.logSession(book, pages);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Logged $pages pages')),
+        );
+      }
+    }
+  }
+}
+
+/// Search the catalog and add a result to the library.
+class AddBookSheet extends StatefulWidget {
+  const AddBookSheet({super.key, required this.store, required this.catalog});
+
+  final MarginaliaStore store;
+  final BookCatalog catalog;
+
+  @override
+  State<AddBookSheet> createState() => _AddBookSheetState();
+}
+
+class _AddBookSheetState extends State<AddBookSheet> {
+  final _controller = TextEditingController();
+  List<CatalogBook> _results = const [];
+  bool _searching = false;
+  String? _error;
+
+  Future<void> _search() async {
+    final q = _controller.text.trim();
+    if (q.isEmpty) return;
+    setState(() {
+      _searching = true;
+      _error = null;
+    });
+    try {
+      final results = await widget.catalog.search(q);
+      if (mounted) setState(() => _results = results);
+    } on Exception {
+      if (mounted) {
+        setState(() => _error = 'Search failed — check your connection and try again.');
+      }
+    } finally {
+      if (mounted) setState(() => _searching = false);
+    }
+  }
+
+  Future<void> _add(CatalogBook cb) async {
+    await widget.store.addBook(Book(
+      id: newId(),
+      title: cb.title,
+      authors: cb.authors,
+      isbn13: cb.isbn13,
+      coverUrl: cb.coverUrl,
+      pageCount: cb.pageCount,
+      source: Sources.catalog,
+    ));
+    if (mounted) {
+      Navigator.pop(context);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Added "${cb.title}"')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SizedBox(
+        height: MediaQuery.sizeOf(context).height * 0.75,
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: [
+              TextField(
+                controller: _controller,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => _search(),
+                decoration: InputDecoration(
+                  hintText: 'Search by title, author, or ISBN',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: IconButton(
+                    icon: const Icon(Icons.arrow_forward),
+                    onPressed: _search,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              if (_searching) const LinearProgressIndicator(),
+              if (_error != null)
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Text(_error!, style: const TextStyle(color: MPalette.terracottaDark)),
+                ),
+              Expanded(
+                child: ListView.separated(
+                  itemCount: _results.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, i) {
+                    final cb = _results[i];
+                    return ListTile(
+                      leading: BookCover(url: cb.coverUrl, width: 36),
+                      title: Text(cb.title, maxLines: 2, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(cb.authorLine, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      trailing: const Icon(Icons.add_circle_outline),
+                      onTap: () => _add(cb),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EmptyState extends StatelessWidget {
+  const _EmptyState({required this.icon, required this.message});
+
+  final IconData icon;
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 56, color: MPalette.inkSoft),
+            const SizedBox(height: 16),
+            Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: MPalette.inkSoft, height: 1.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
