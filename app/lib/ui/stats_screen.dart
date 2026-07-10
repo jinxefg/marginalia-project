@@ -194,15 +194,18 @@ class _BadgeGrid extends StatelessWidget {
         final eb = earnedIds.contains(b.id) ? 0 : 1;
         return ea - eb; // earned first, registry order within each group
       });
-    // Condensed pass (Allysa, 2026-07-10): tighter gutters, smaller discs —
-    // more badges per screen without hiding any.
-    return GridView.count(
-      crossAxisCount: 4,
+    // Condensed pass (Allysa, 2026-07-10): tighter gutters, smaller discs,
+    // and a FIXED row height — an aspect ratio would pad rows with dead
+    // space on wider screens, which is exactly the air she asked to lose.
+    return GridView(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 5,
-      crossAxisSpacing: 4,
-      childAspectRatio: 1.06,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 4,
+        mainAxisSpacing: 5,
+        crossAxisSpacing: 4,
+        mainAxisExtent: 72, // disc 40 + gap + two label lines, no slack
+      ),
       children: [
         for (final b in badges)
           _BadgeCell(badge: b, earned: earnedIds.contains(b.id)),
