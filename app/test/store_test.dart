@@ -36,6 +36,34 @@ void main() {
     expect(reloaded.events.single.type, ReadingEventType.bookAdded);
   });
 
+  test('notes: add/edit/delete round-trip through persistence', () async {
+    final storage = InMemoryStorage();
+    final store = MarginaliaStore(storage);
+    await store.load();
+    final book = await store.addBook(Book(id: newId(), title: 'Piranesi'));
+
+    final note = await store.addNote(bookId: book.id, text: 'first thought');
+    expect(
+      store.events.last.type == ReadingEventType.noteAdded &&
+          store.events.last.data['noteId'] == note.id,
+      isTrue,
+    );
+
+    await store.updateNote(note, 'second thought');
+    final other = await store.addNote(bookId: book.id, text: 'doomed');
+    await store.deleteNote(other);
+
+    final reloaded = MarginaliaStore(storage);
+    await reloaded.load();
+    expect(reloaded.notesForBook(book.id).single.text, 'second thought');
+    expect(reloaded.noteTombstones.keys, [other.id]);
+    // Deleting the note keeps its history: the event log is append-only.
+    expect(
+      reloaded.events.where((e) => e.type == ReadingEventType.noteAdded).length,
+      2,
+    );
+  });
+
   test('status changes log started/finished events, but not back-to-shelf', () async {
     final store = MarginaliaStore(InMemoryStorage());
     await store.load();

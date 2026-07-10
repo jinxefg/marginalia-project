@@ -120,6 +120,50 @@ class Quote {
       );
 }
 
+/// A note attached to a book — the literal marginalia. Reviews, reactions,
+/// private thoughts. Unlike quotes (someone else's words, attributable,
+/// optionally bookless), a note is YOUR text and always belongs to a book.
+class Note {
+  Note({
+    required this.id,
+    required this.bookId,
+    required this.text,
+    required this.createdAt,
+    this.source = Sources.manual,
+    DateTime? updatedAt,
+  }) : updatedAt = updatedAt ?? createdAt;
+
+  final String id;
+  final String bookId;
+  String text;
+
+  /// When the note was written (imports keep the original date).
+  final DateTime createdAt;
+  final String source;
+
+  /// Last local mutation, UTC. Sync compares this against tombstones and
+  /// remote copies, last-write-wins — same contract as Quote.
+  DateTime updatedAt;
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'bookId': bookId,
+        'text': text,
+        'createdAt': createdAt.toIso8601String(),
+        'source': source,
+        'updatedAt': updatedAt.toUtc().toIso8601String(),
+      };
+
+  static Note fromJson(Map<String, dynamic> j) => Note(
+        id: j['id'] as String,
+        bookId: j['bookId'] as String,
+        text: j['text'] as String,
+        createdAt: DateTime.parse(j['createdAt'] as String),
+        source: j['source'] as String? ?? Sources.manual,
+        updatedAt: j['updatedAt'] != null ? DateTime.parse(j['updatedAt'] as String) : null,
+      );
+}
+
 /// Every meaningful action is an event. Streaks, yearly + lifetime stats,
 /// and badges are all pure functions over this log — one source of truth,
 /// so a stat can never disagree with the history that produced it.
@@ -130,6 +174,7 @@ enum ReadingEventType {
   finished,
   quoteSaved, // data: {'quoteId': String}
   rated, // data: {'rating': int 1..5}
+  noteAdded, // data: {'noteId': String}
 }
 
 class ReadingEvent {

@@ -289,6 +289,21 @@ class _SignedIn extends StatelessWidget {
             ),
           ),
         ),
+        if (sync.notesTableMissing) ...[
+          const SizedBox(height: 16),
+          Card(
+            child: ListTile(
+              leading: const Icon(Icons.sticky_note_2_outlined, color: MPalette.terracottaDark),
+              title: const Text('Notes aren’t syncing yet'),
+              subtitle: const Text(
+                'Your book notes are safe on this device, but the backend '
+                'needs one more table. Run supabase/migrations/'
+                '2026-07-10-notes.sql in the Supabase SQL editor '
+                '(SETUP.md step 2b) and they’ll sync on the next round.',
+              ),
+            ),
+          ),
+        ],
         const SizedBox(height: 32),
         OutlinedButton.icon(
           onPressed: () => sync.signOut(),

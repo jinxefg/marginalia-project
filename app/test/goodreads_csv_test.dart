@@ -19,7 +19,8 @@ const goodreadsCsv =
     '"A masterpiece.\nAnnares is ""home"" now.",,,1,0\r\n'
     '89717,"Slouching Towards Bethlehem: Essays, Annotated",Joan Didion,'
     '"Didion, Joan","Jane Smith, John Doe",="",="9780374531386",0,4.21,FSG,'
-    'Paperback,238,2008,1968,,2026/06/15,,,currently-reading,,,,1,0\r\n'
+    'Paperback,238,2008,1968,,2026/06/15,,,currently-reading,,,'
+    '"Lent to Sam<br/>get it back",1,0\r\n'
     '999,Day Zero Draft,Allysa,,,="",="",0,0,,,,,,,2026/07/01,,,to-read,,,,0,0\r\n';
 
 void main() {
@@ -62,6 +63,9 @@ void main() {
       expect(slouching.status, BookStatus.reading);
       expect(slouching.rating, 0);
       expect(slouching.dateRead, isNull);
+      expect(slouching.review, isNull);
+      // Goodreads' <br/> line breaks come out as real newlines.
+      expect(slouching.privateNotes, 'Lent to Sam\nget it back');
 
       final draft = books[2];
       expect(draft.isbn13, isNull);
@@ -79,9 +83,11 @@ void main() {
       final store = MarginaliaStore(InMemoryStorage());
       await store.load();
 
-      final (added, updated) = await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
+      final (added, updated, notesAdded) =
+          await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
       expect(added, 3);
       expect(updated, 0);
+      expect(notesAdded, 2); // Dispossessed review + Slouching private note
 
       final disp = store.books.firstWhere((b) => b.isbn13 == '9780061054884');
       expect(disp.source, Sources.goodreads);
@@ -109,11 +115,14 @@ void main() {
       await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
       final eventCount = store.events.length;
 
-      final (added, updated) = await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
+      final (added, updated, notesAdded) =
+          await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
       expect(added, 0);
       expect(updated, 0);
+      expect(notesAdded, 0);
       expect(store.events.length, eventCount);
       expect(store.books.length, 3);
+      expect(store.notes.length, 2);
     });
 
     test('matches existing books by title and only upgrades their status', () async {
@@ -122,7 +131,8 @@ void main() {
       // Same title as the CSV's finished book, added manually as to-read.
       await store.addBook(Book(id: newId(), title: 'the dispossessed'));
 
-      final (added, updated) = await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
+      final (added, updated, _) =
+          await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
       expect(added, 2); // the other two rows
       expect(updated, 1);
 
@@ -135,8 +145,8 @@ void main() {
         store.events.any((e) => e.type == ReadingEventType.rated && e.bookId == book.id),
         isTrue,
       );
-      final (a2, u2) = await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
-      expect((a2, u2), (0, 0));
+      final (a2, u2, n2) = await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
+      expect((a2, u2, n2), (0, 0, 0));
     });
 
     test('never downgrades a finished book back to the shelf', () async {
@@ -147,6 +157,29 @@ void main() {
 
       await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
       expect(book.status, BookStatus.finished); // CSV says to-read; local wins
+    });
+
+    test('reviews and private notes become book notes at original dates', () async {
+      final store = MarginaliaStore(InMemoryStorage());
+      await store.load();
+      await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
+
+      final disp = store.books.firstWhere((b) => b.isbn13 == '9780061054884');
+      final review = store.notesForBook(disp.id).single;
+      expect(review.text, 'A masterpiece.\nAnnares is "home" now.');
+      expect(review.source, Sources.goodreads);
+      expect(review.createdAt, DateTime(2024, 3, 4)); // Date Read, not import time
+
+      final slouching = store.books.firstWhere((b) => b.isbn13 == '9780374531386');
+      final note = store.notesForBook(slouching.id).single;
+      expect(note.text, 'Lent to Sam\nget it back');
+      expect(note.createdAt, DateTime(2026, 6, 15)); // no Date Read → Date Added
+
+      // Each note carries a noteAdded event at the same original date.
+      final noteEvents =
+          store.events.where((e) => e.type == ReadingEventType.noteAdded).toList();
+      expect(noteEvents.length, 2);
+      expect(noteEvents.every((e) => e.data['noteId'] != null), isTrue);
     });
   });
 }

@@ -15,6 +15,12 @@ Everything below is on the Supabase **free tier** — no card needed.
    - Dashboard → **SQL Editor** → New query → paste the whole of
      [`schema.sql`](./schema.sql) → **Run**. Should say "Success. No rows returned".
 
+2b. **Already ran schema.sql before notes existed?** (i.e. the project was
+   set up on the 3-table schema): run
+   [`migrations/2026-07-10-notes.sql`](./migrations/2026-07-10-notes.sql)
+   the same way — it adds just the `notes` table. Until then the app keeps
+   book notes device-local and says so on the Account tab; nothing breaks.
+
 3. **Point auth back at the app**
    - Dashboard → **Authentication → URL Configuration**:
      - Site URL: `https://jinxefg.github.io/marginalia/`
@@ -61,12 +67,12 @@ No keys are committed to this repo; they're injected at build time.
 
 - Sign-in: magic link (email) or Google OAuth, via Supabase Auth. Sessions
   persist in the browser; each device signs in once.
-- Data: three tables (`books`, `quotes`, `events`), each row keyed by
+- Data: four tables (`books`, `quotes`, `notes`, `events`), each row keyed by
   `(user_id, id)` with the record JSON in `data`. RLS means a user can only
   ever see their own rows.
-- Merge: the event log unions by id (append-only, conflict-free). Books and
-  quotes resolve last-write-wins on a client-supplied `updated_at`; quote
-  deletions propagate via tombstones instead of resurrecting.
+- Merge: the event log unions by id (append-only, conflict-free). Books,
+  quotes, and notes resolve last-write-wins on a client-supplied `updated_at`;
+  quote/note deletions propagate via tombstones instead of resurrecting.
 - Triggers: on sign-in, after any local change (3s debounce), and the
   "Sync now" button. The full state is reconciled every round — no fragile
   incremental cursors at this scale.

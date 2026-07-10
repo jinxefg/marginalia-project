@@ -16,11 +16,15 @@ class MarginaliaStore extends ChangeNotifier {
 
   final List<Book> books = [];
   final List<Quote> quotes = [];
+  final List<Note> notes = [];
   final List<ReadingEvent> events = [];
 
   /// Deleted quote ids → when they were deleted (UTC). Kept so sync can
   /// propagate deletions instead of resurrecting the quote from a peer.
   final Map<String, DateTime> quoteTombstones = {};
+
+  /// Same contract as [quoteTombstones], for notes.
+  final Map<String, DateTime> noteTombstones = {};
 
   bool _loaded = false;
   bool get loaded => _loaded;
@@ -38,6 +42,10 @@ class MarginaliaStore extends ChangeNotifier {
           (doc['quotes'] as List? ?? const [])
               .map((j) => Quote.fromJson((j as Map).cast())),
         );
+        notes.addAll(
+          (doc['notes'] as List? ?? const [])
+              .map((j) => Note.fromJson((j as Map).cast())),
+        );
         events.addAll(
           (doc['events'] as List? ?? const [])
               .map((j) => ReadingEvent.fromJson((j as Map).cast()))
@@ -45,6 +53,9 @@ class MarginaliaStore extends ChangeNotifier {
         );
         (doc['quoteTombstones'] as Map? ?? const {}).forEach(
           (id, at) => quoteTombstones[id as String] = DateTime.parse(at as String),
+        );
+        (doc['noteTombstones'] as Map? ?? const {}).forEach(
+          (id, at) => noteTombstones[id as String] = DateTime.parse(at as String),
         );
       } catch (e) {
         // A corrupt document shouldn't brick the app; start empty and the
@@ -61,9 +72,14 @@ class MarginaliaStore extends ChangeNotifier {
       'version': 1,
       'books': [for (final b in books) b.toJson()],
       'quotes': [for (final q in quotes) q.toJson()],
+      'notes': [for (final n in notes) n.toJson()],
       'events': [for (final e in events) e.toJson()],
       'quoteTombstones': {
         for (final e in quoteTombstones.entries)
+          e.key: e.value.toUtc().toIso8601String(),
+      },
+      'noteTombstones': {
+        for (final e in noteTombstones.entries)
           e.key: e.value.toUtc().toIso8601String(),
       },
     }));
@@ -161,6 +177,52 @@ class MarginaliaStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Notes on a book, newest first.
+  List<Note> notesForBook(String bookId) =>
+      notes.where((n) => n.bookId == bookId).toList()
+        ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+  Future<Note> addNote({
+    required String bookId,
+    required String text,
+    String source = Sources.manual,
+    DateTime? createdAt,
+  }) async {
+    final n = Note(
+      id: newId(),
+      bookId: bookId,
+      text: text,
+      createdAt: createdAt ?? DateTime.now(),
+      source: source,
+    );
+    notes.add(n);
+    _record(
+      ReadingEventType.noteAdded,
+      bookId: bookId,
+      data: {'noteId': n.id},
+      // Imported notes keep their original date, same as imported quotes.
+      at: createdAt,
+    );
+    await _persist();
+    notifyListeners();
+    return n;
+  }
+
+  Future<void> updateNote(Note n, String text) async {
+    n.text = text;
+    n.updatedAt = DateTime.now().toUtc();
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> deleteNote(Note n) async {
+    notes.remove(n);
+    // Same as quotes: the noteAdded event stays, the tombstone travels.
+    noteTombstones[n.id] = DateTime.now().toUtc();
+    await _persist();
+    notifyListeners();
+  }
+
   /// Import parsed Kindle clippings. Highlights become quotes; books are
   /// matched by title (case-insensitive) or created as kindle-sourced
   /// entries. Quotes already imported (same book + text) are skipped, so
@@ -228,15 +290,17 @@ class MarginaliaStore extends ChangeNotifier {
   /// events at their original Goodreads dates, so streak history and
   /// lifetime stats reflect when you actually read. Matched books only move
   /// forward (to read → reading → finished) and a rating is only recorded
-  /// once per book — re-importing the same CSV is a no-op.
-  /// Returns (booksAdded, booksUpdated).
-  Future<(int, int)> importGoodreadsBooks(List<GoodreadsBook> items) async {
+  /// once per book — re-importing the same CSV is a no-op. Reviews and
+  /// private notes become book notes (skipped when an identical note is
+  /// already on the book, so re-import stays a no-op).
+  /// Returns (booksAdded, booksUpdated, notesAdded).
+  Future<(int, int, int)> importGoodreadsBooks(List<GoodreadsBook> items) async {
     int rank(BookStatus s) => switch (s) {
           BookStatus.wantToRead => 0,
           BookStatus.reading => 1,
           BookStatus.finished => 2,
         };
-    var added = 0, updated = 0;
+    var added = 0, updated = 0, notesAdded = 0;
 
     for (final g in items) {
       var book = (g.isbn13 == null
@@ -300,13 +364,35 @@ class MarginaliaStore extends ChangeNotifier {
         if (!changed) updated++;
         changed = true;
       }
+
+      // Review + private notes → book notes, dated when the book was read.
+      for (final text in [g.review, g.privateNotes]) {
+        if (text == null) continue;
+        final exists = notes.any((n) => n.bookId == book!.id && n.text == text);
+        if (exists) continue;
+        final n = Note(
+          id: newId(),
+          bookId: book.id,
+          text: text,
+          createdAt: finishedAt ?? DateTime.now(),
+          source: Sources.goodreads,
+        );
+        notes.add(n);
+        _record(
+          ReadingEventType.noteAdded,
+          bookId: book.id,
+          data: {'noteId': n.id},
+          at: finishedAt,
+        );
+        notesAdded++;
+      }
     }
 
-    if (added > 0 || updated > 0) {
+    if (added > 0 || updated > 0 || notesAdded > 0) {
       await _persist();
       notifyListeners();
     }
-    return (added, updated);
+    return (added, updated, notesAdded);
   }
 
   Book? bookById(String? id) =>

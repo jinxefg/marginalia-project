@@ -21,6 +21,8 @@ class GoodreadsBook {
     this.status = BookStatus.wantToRead,
     this.dateRead,
     this.dateAdded,
+    this.review,
+    this.privateNotes,
   });
 
   final String title;
@@ -33,6 +35,11 @@ class GoodreadsBook {
   final BookStatus status;
   final DateTime? dateRead;
   final DateTime? dateAdded;
+
+  /// `My Review` / `Private Notes` columns, cleaned of Goodreads' HTML
+  /// line breaks. Both become book notes on import.
+  final String? review;
+  final String? privateNotes;
 }
 
 /// Minimal RFC 4180 reader: handles quoted fields, escaped quotes (""),
@@ -106,6 +113,14 @@ DateTime? _parseDate(String? v) {
   );
 }
 
+/// Goodreads encodes line breaks inside review text as `<br/>` (in a few
+/// vintages `<br>` or `<br />`); everything else comes through literal.
+String? _cleanFreeText(String? v) {
+  if (v == null) return null;
+  final t = v.replaceAll(RegExp(r'<br\s*/?>', caseSensitive: false), '\n').trim();
+  return t.isEmpty ? null : t;
+}
+
 BookStatus _shelfToStatus(String? shelf) => switch (shelf?.trim()) {
       'read' => BookStatus.finished,
       'currently-reading' => BookStatus.reading,
@@ -158,6 +173,8 @@ List<GoodreadsBook> parseGoodreadsCsv(String raw) {
       status: _shelfToStatus(cell(row, 'exclusive shelf')),
       dateRead: _parseDate(cell(row, 'date read')),
       dateAdded: _parseDate(cell(row, 'date added')),
+      review: _cleanFreeText(cell(row, 'my review')),
+      privateNotes: _cleanFreeText(cell(row, 'private notes')),
     ));
   }
   return out;

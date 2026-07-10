@@ -11,13 +11,23 @@ import 'package:marginalia/sync/remote.dart';
 class FakeRemote implements SyncRemote {
   final books = <String, RemoteRow>{};
   final quotes = <String, RemoteRow>{};
+  final notes = <String, RemoteRow>{};
   final events = <String, RemoteRow>{};
   int writes = 0;
+
+  /// Simulates a backend whose schema predates the notes migration.
+  bool notesTableExists = true;
 
   @override
   Future<List<RemoteRow>> fetchBooks() async => books.values.toList();
   @override
   Future<List<RemoteRow>> fetchQuotes() async => quotes.values.toList();
+  @override
+  Future<List<RemoteRow>> fetchNotes() async {
+    if (!notesTableExists) throw const MissingCollectionException('notes');
+    return notes.values.toList();
+  }
+
   @override
   Future<List<RemoteRow>> fetchEvents() async => events.values.toList();
 
@@ -34,6 +44,15 @@ class FakeRemote implements SyncRemote {
     writes++;
     for (final r in rows) {
       quotes[r.id] = r;
+    }
+  }
+
+  @override
+  Future<void> upsertNotes(List<RemoteRow> rows) async {
+    if (!notesTableExists) throw const MissingCollectionException('notes');
+    writes++;
+    for (final r in rows) {
+      notes[r.id] = r;
     }
   }
 
@@ -202,5 +221,57 @@ void main() {
     final j = Book(id: 'b1', title: 'Old').toJson()..remove('updatedAt');
     final old = Book.fromJson(j);
     expect(old.updatedAt.millisecondsSinceEpoch, 0);
+  });
+
+  test('notes sync across devices: push, pull, edit LWW, tombstone', () async {
+    final a = await freshStore();
+    final b = await freshStore();
+    final remote = FakeRemote();
+    final book = await a.addBook(Book(id: 'b1', title: 'Piranesi'));
+    final note = await a.addNote(bookId: book.id, text: 'the House is kind');
+
+    await SyncEngine(a, remote).sync();
+    await SyncEngine(b, remote).sync();
+    expect(b.notes.single.text, 'the House is kind');
+    expect(
+      b.events.any((e) => e.type == ReadingEventType.noteAdded),
+      isTrue,
+    );
+
+    // Edit on A wins on B (newer updatedAt).
+    await a.updateNote(note, 'the House is kind to those it loves');
+    a.notes.single.updatedAt = DateTime.utc(2100, 1, 1);
+    await SyncEngine(a, remote).sync();
+    await SyncEngine(b, remote).sync();
+    expect(b.notes.single.text, 'the House is kind to those it loves');
+
+    // Delete on B propagates back to A.
+    await b.deleteNote(b.notes.single);
+    b.noteTombstones[note.id] = DateTime.utc(2100, 1, 2);
+    await SyncEngine(b, remote).sync();
+    await SyncEngine(a, remote).sync();
+    expect(a.notes, isEmpty);
+    expect(remote.notes.values.single.deleted, true);
+  });
+
+  test('backend without the notes table: notes skipped, everything else syncs', () async {
+    final a = await freshStore();
+    final remote = FakeRemote()..notesTableExists = false;
+    final book = await a.addBook(Book(id: 'b1', title: 'Piranesi'));
+    await a.addNote(bookId: book.id, text: 'local-only for now');
+    await a.addQuote(text: 'The Beauty of the House', bookId: 'b1');
+
+    final report = await SyncEngine(a, remote).sync();
+    expect(report.notesSkipped, true);
+    expect(remote.books.length, 1);
+    expect(remote.quotes.length, 1);
+    expect(remote.notes, isEmpty);
+    expect(a.notes.single.text, 'local-only for now'); // untouched locally
+
+    // Migration runs → next round pushes the note and clears the flag.
+    remote.notesTableExists = true;
+    final after = await SyncEngine(a, remote).sync();
+    expect(after.notesSkipped, false);
+    expect(remote.notes.length, 1);
   });
 }

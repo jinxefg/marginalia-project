@@ -21,13 +21,28 @@ class RemoteRow {
   final bool deleted;
 }
 
+/// The backend doesn't have this table (yet). Thrown by notes operations on
+/// a project whose schema predates the notes migration; the engine catches
+/// it and keeps syncing everything else, so an un-migrated backend degrades
+/// to "notes stay local" instead of "sync is broken".
+class MissingCollectionException implements Exception {
+  const MissingCollectionException(this.collection);
+
+  final String collection;
+
+  @override
+  String toString() => 'MissingCollectionException($collection)';
+}
+
 abstract class SyncRemote {
   Future<List<RemoteRow>> fetchBooks();
   Future<List<RemoteRow>> fetchQuotes();
+  Future<List<RemoteRow>> fetchNotes();
   Future<List<RemoteRow>> fetchEvents();
 
   Future<void> upsertBooks(List<RemoteRow> rows);
   Future<void> upsertQuotes(List<RemoteRow> rows);
+  Future<void> upsertNotes(List<RemoteRow> rows);
 
   /// Events are append-only: insert new ids, never overwrite existing ones.
   Future<void> insertEvents(List<RemoteRow> rows);

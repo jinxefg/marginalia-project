@@ -10,6 +10,7 @@ const _activityTypes = {
   ReadingEventType.sessionLogged,
   ReadingEventType.finished,
   ReadingEventType.quoteSaved,
+  ReadingEventType.noteAdded,
 };
 
 DateTime _dayOf(DateTime t) => DateTime(t.year, t.month, t.day);

@@ -104,12 +104,13 @@ class LibraryScreen extends StatelessWidget {
       }
       return;
     }
-    final (added, updated) = await store.importGoodreadsBooks(items);
+    final (added, updated, notesAdded) = await store.importGoodreadsBooks(items);
     if (context.mounted) {
-      final msg = added == 0 && updated == 0
+      final msg = added == 0 && updated == 0 && notesAdded == 0
           ? 'Everything in that export is already in your library.'
           : 'Imported $added book${added == 1 ? '' : 's'}'
-              '${updated > 0 ? ', updated $updated already here' : ''}.';
+              '${updated > 0 ? ', updated $updated already here' : ''}'
+              '${notesAdded > 0 ? ', saved $notesAdded review${notesAdded == 1 ? '' : 's'}/notes' : ''}.';
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
     }
   }
@@ -133,6 +134,7 @@ class _BookTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final quoteCount = store.quotes.where((q) => q.bookId == book.id).length;
+    final noteCount = store.notes.where((n) => n.bookId == book.id).length;
     return Card(
       child: ListTile(
         contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -144,13 +146,18 @@ class _BookTile extends StatelessWidget {
           style: const TextStyle(fontWeight: FontWeight.w600),
         ),
         subtitle: Text(
-          [book.authorLine, if (quoteCount > 0) '$quoteCount quote${quoteCount == 1 ? '' : 's'}'].join(' · '),
+          [
+            book.authorLine,
+            if (quoteCount > 0) '$quoteCount quote${quoteCount == 1 ? '' : 's'}',
+            if (noteCount > 0) '$noteCount note${noteCount == 1 ? '' : 's'}',
+          ].join(' · '),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
         trailing: _StatusChip(status: book.status),
         onTap: () => showModalBottomSheet<void>(
           context: context,
+          isScrollControlled: true,
           useSafeArea: true,
           builder: (_) => BookSheet(book: book, store: store),
         ),
@@ -214,7 +221,7 @@ class BookCover extends StatelessWidget {
   }
 }
 
-/// Book detail sheet: change status, log a session.
+/// Book detail sheet: change status, log a session, keep notes.
 class BookSheet extends StatelessWidget {
   const BookSheet({super.key, required this.book, required this.store});
 
@@ -224,57 +231,113 @@ class BookSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: const EdgeInsets.all(20),
-      child: ListenableBuilder(
-        listenable: store,
-        builder: (context, _) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                BookCover(url: book.coverUrl, width: 56),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+        ),
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.all(20),
+          child: ListenableBuilder(
+            listenable: store,
+            builder: (context, _) {
+              final notes = store.notesForBook(book.id);
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        book.title,
-                        style: const TextStyle(
-                          fontFamily: 'Lora',
-                          fontSize: 19,
-                          fontWeight: FontWeight.w600,
+                      BookCover(url: book.coverUrl, width: 56),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              book.title,
+                              style: const TextStyle(
+                                fontFamily: 'Lora',
+                                fontSize: 19,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(book.authorLine, style: const TextStyle(color: MPalette.inkSoft)),
+                          ],
                         ),
                       ),
-                      const SizedBox(height: 4),
-                      Text(book.authorLine, style: const TextStyle(color: MPalette.inkSoft)),
                     ],
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 18),
-            SegmentedButton<BookStatus>(
-              segments: const [
-                ButtonSegment(value: BookStatus.wantToRead, label: Text('To read')),
-                ButtonSegment(value: BookStatus.reading, label: Text('Reading')),
-                ButtonSegment(value: BookStatus.finished, label: Text('Finished')),
-              ],
-              selected: {book.status},
-              onSelectionChanged: (s) => store.setStatus(book, s.first),
-            ),
-            const SizedBox(height: 14),
-            FilledButton.icon(
-              onPressed: () => _logSession(context),
-              icon: const Icon(Icons.timer_outlined),
-              label: const Text('Log reading session'),
-            ),
-            const SizedBox(height: 8),
-          ],
+                  const SizedBox(height: 18),
+                  SegmentedButton<BookStatus>(
+                    segments: const [
+                      ButtonSegment(value: BookStatus.wantToRead, label: Text('To read')),
+                      ButtonSegment(value: BookStatus.reading, label: Text('Reading')),
+                      ButtonSegment(value: BookStatus.finished, label: Text('Finished')),
+                    ],
+                    selected: {book.status},
+                    onSelectionChanged: (s) => store.setStatus(book, s.first),
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: () => _logSession(context),
+                    icon: const Icon(Icons.timer_outlined),
+                    label: const Text('Log reading session'),
+                  ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Notes',
+                          style: TextStyle(
+                            fontFamily: 'Lora',
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _editNote(context),
+                        icon: const Icon(Icons.add, size: 18),
+                        label: const Text('Add note'),
+                      ),
+                    ],
+                  ),
+                  if (notes.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2, bottom: 6),
+                      child: Text(
+                        'Nothing in the margins of this one yet.',
+                        style: TextStyle(color: MPalette.inkSoft),
+                      ),
+                    ),
+                  for (final n in notes) ...[
+                    _NoteCard(
+                      note: n,
+                      onEdit: () => _editNote(context, note: n),
+                      onDelete: () => store.deleteNote(n),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  const SizedBox(height: 8),
+                ],
+              );
+            },
+          ),
         ),
       ),
+    );
+  }
+
+  Future<void> _editNote(BuildContext context, {Note? note}) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => NoteSheet(store: store, book: book, note: note),
     );
   }
 
@@ -311,6 +374,133 @@ class BookSheet extends StatelessWidget {
         );
       }
     }
+  }
+}
+
+class _NoteCard extends StatelessWidget {
+  const _NoteCard({required this.note, required this.onEdit, required this.onDelete});
+
+  final Note note;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final when = MaterialLocalizations.of(context).formatMediumDate(note.createdAt);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 6, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(note.text, style: const TextStyle(height: 1.45)),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    note.source == Sources.goodreads ? '$when · from Goodreads' : when,
+                    style: const TextStyle(fontSize: 12, color: MPalette.inkSoft),
+                  ),
+                ),
+                IconButton(
+                  tooltip: 'Edit',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.edit_outlined, size: 18, color: MPalette.inkSoft),
+                  onPressed: onEdit,
+                ),
+                IconButton(
+                  tooltip: 'Delete',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(Icons.delete_outline, size: 18, color: MPalette.inkSoft),
+                  onPressed: onDelete,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Write or edit a note on a book.
+class NoteSheet extends StatefulWidget {
+  const NoteSheet({super.key, required this.store, required this.book, this.note});
+
+  final MarginaliaStore store;
+  final Book book;
+
+  /// Editing an existing note when set; writing a new one when null.
+  final Note? note;
+
+  @override
+  State<NoteSheet> createState() => _NoteSheetState();
+}
+
+class _NoteSheetState extends State<NoteSheet> {
+  late final TextEditingController _text =
+      TextEditingController(text: widget.note?.text ?? '');
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final text = _text.text.trim();
+    if (text.isEmpty) return;
+    if (widget.note == null) {
+      await widget.store.addNote(bookId: widget.book.id, text: text);
+    } else {
+      await widget.store.updateNote(widget.note!, text);
+    }
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              widget.note == null ? 'Add a note' : 'Edit note',
+              style: const TextStyle(fontFamily: 'Lora', fontSize: 20, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              widget.book.title,
+              style: const TextStyle(color: MPalette.inkSoft),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _text,
+              autofocus: true,
+              maxLines: 8,
+              minLines: 4,
+              decoration: const InputDecoration(
+                hintText: 'Thoughts, reactions, things worth remembering…',
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton(
+              onPressed: _save,
+              child: const Text('Save'),
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
   }
 }
 

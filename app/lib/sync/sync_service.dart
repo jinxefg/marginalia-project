@@ -22,6 +22,10 @@ class SyncService extends ChangeNotifier {
   String? lastError;
   DateTime? lastSyncedAt;
 
+  /// The backend is missing the notes table (migration not run yet).
+  /// Notes stay device-local until it is; the Account screen explains.
+  bool notesTableMissing = false;
+
   Timer? _debounce;
   bool _syncing = false;
   bool _dirtyWhileSyncing = false;
@@ -62,7 +66,8 @@ class SyncService extends ChangeNotifier {
     status = SyncStatus.syncing;
     notifyListeners();
     try {
-      await SyncEngine(_store, SupabaseRemote(_client)).sync();
+      final report = await SyncEngine(_store, SupabaseRemote(_client)).sync();
+      notesTableMissing = report.notesSkipped;
       lastSyncedAt = DateTime.now();
       status = SyncStatus.idle;
       lastError = null;
