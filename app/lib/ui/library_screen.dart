@@ -524,8 +524,10 @@ class _BookRow extends StatelessWidget {
   }
 }
 
-/// Currently Reading gets the rich treatment: a card per book with genre,
-/// margins so far (notes/quotes), pages logged, and a quick log button.
+/// Currently Reading gets the rich treatment: a stardust spine in the
+/// book's genre colors (its own star pattern — discretion-safe, no cover),
+/// title/author, margins so far, a progress bar when the page count is
+/// known, and a gold quick-log button.
 class _ReadingCard extends StatelessWidget {
   const _ReadingCard({required this.book, required this.store});
 
@@ -542,21 +544,53 @@ class _ReadingCard extends StatelessWidget {
               e.type == ReadingEventType.sessionLogged && e.bookId == book.id,
         )
         .fold(0, (n, e) => n + e.pages);
+    final total = book.pageCount;
+    final progress = (total != null && total > 0 && pages > 0)
+        ? (pages / total).clamp(0.0, 1.0)
+        : null;
     final detail = [
       if (book.genre != null) book.genre!,
-      if (pages > 0) '$pages pages logged',
+      if (progress == null && pages > 0) '$pages pages logged',
       if (quotes > 0) '$quotes quote${quotes == 1 ? '' : 's'}',
       if (notes > 0) '$notes note${notes == 1 ? '' : 's'}',
     ].join(' · ');
 
     return Card(
+      clipBehavior: Clip.antiAlias,
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
         onTap: () => showBookSheet(context, book, store),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
+          padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
+              // The spine: genre theme, star pattern all this book's own.
+              SizedBox(
+                width: 44,
+                height: 64,
+                child: StardustTile(
+                  seedText: book.title,
+                  themeText: book.genre ?? uncategorized,
+                  borderRadius: 8,
+                  child: Center(
+                    child: Text(
+                      book.title.isEmpty
+                          ? ''
+                          : book.title.substring(0, 1).toUpperCase(),
+                      style: const TextStyle(
+                        fontFamily: 'Lora',
+                        fontSize: 20,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                        shadows: [
+                          Shadow(color: Color(0x66000000), blurRadius: 6),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -582,7 +616,7 @@ class _ReadingCard extends StatelessWidget {
                       ),
                     ),
                     if (detail.isNotEmpty) ...[
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 5),
                       Text(
                         detail,
                         maxLines: 1,
@@ -593,13 +627,39 @@ class _ReadingCard extends StatelessWidget {
                         ),
                       ),
                     ],
+                    if (progress != null) ...[
+                      const SizedBox(height: 7),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(3),
+                        child: LinearProgressIndicator(
+                          value: progress,
+                          minHeight: 5,
+                          backgroundColor: MPalette.line,
+                          color: MPalette.accent,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '$pages of $total pages · ${(progress * 100).round()}%',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: MPalette.inkSoft,
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: 'Log a session',
-                icon: const Icon(LucideIcons.timer, color: MPalette.accent),
-                onPressed: () => logSessionDialog(context, book, store),
+              const SizedBox(width: 8),
+              // Gold quick-log: the one action a reading book wants.
+              Material(
+                color: MPalette.gold.withValues(alpha: 0.16),
+                shape: const CircleBorder(),
+                child: IconButton(
+                  tooltip: 'Log a session',
+                  icon: const Icon(LucideIcons.timer, color: MPalette.goldDeep),
+                  onPressed: () => logSessionDialog(context, book, store),
+                ),
               ),
             ],
           ),

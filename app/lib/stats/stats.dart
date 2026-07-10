@@ -90,6 +90,20 @@ PeriodStats statsFor(Iterable<ReadingEvent> events, {int? year}) {
   );
 }
 
+/// One entry per distinct finished book, in first-finish order — each is a
+/// star in the sky panel. Rereads don't add stars (Second Orbit is the
+/// badge's job); the sky only ever grows, which is the whole point of it.
+List<({String bookId, DateTime at})> skyStars(Iterable<ReadingEvent> events) {
+  final seen = <String>{};
+  return [
+    for (final e in events)
+      if (e.type == ReadingEventType.finished &&
+          e.bookId != null &&
+          seen.add(e.bookId!))
+        (bookId: e.bookId!, at: e.at),
+  ];
+}
+
 /// Years with any activity, newest first — drives the year-to-year view.
 List<int> activeYears(Iterable<ReadingEvent> events) {
   final years = {for (final e in events) e.at.year}.toList()

@@ -1,35 +1,37 @@
 import 'package:flutter/material.dart';
 
-/// Marginalia palette — airy stardust (Allysa's brief, 2026-07-10).
-/// Light, spacious, celestial: moonlit paper, deep-space ink, dusk-blue
-/// accents, starlight gold. Deliberately blue-leaning, not violet.
+/// Marginalia palette — twilight stardust (Allysa's veto pass, 2026-07-10).
+/// Still airy-cosmic, but the page itself now carries a visible twilight
+/// tint while cards float ABOVE it in near-white — build 7's near-white
+/// page made everything wash together, which is what "we need a different
+/// shade for background" was about. Blue-leaning, never violet.
 abstract final class MPalette {
-  static const bg = Color(0xFFF6F7FC); // page background, moonlit paper
-  static const surface = Color(0xFFECEFF8); // cards / sheets
-  static const accent = Color(0xFF51629F); // primary actions, dusk blue
-  static const accentDeep = Color(0xFF3D4C85);
+  static const bg = Color(0xFFE4E8F5); // page background, twilight
+  static const surface = Color(0xFFF7F8FD); // cards / sheets float above it
+  static const accent = Color(0xFF4F60A0); // primary actions, dusk blue
+  static const accentDeep = Color(0xFF3A4984);
   static const gold = Color(0xFFC2A05E); // starlight — highlights, earned
   static const goldDeep = Color(0xFF9C7C3F);
-  static const ink = Color(0xFF2C3047); // primary text, deep-space navy
-  static const inkSoft = Color(0xFF6E7391); // secondary text
-  static const line = Color(0xFFDBDFEC); // hairline borders
+  static const ink = Color(0xFF2A2E45); // primary text, deep-space navy
+  static const inkSoft = Color(0xFF626886); // secondary text
+  static const line = Color(0xFFC7CDE2); // hairline borders
 }
 
 ThemeData marginaliaTheme() {
   const scheme = ColorScheme(
     brightness: Brightness.light,
     primary: MPalette.accent,
-    onPrimary: MPalette.bg,
-    primaryContainer: Color(0xFFDDE2F4),
+    onPrimary: MPalette.surface,
+    primaryContainer: Color(0xFFD2D9F0),
     onPrimaryContainer: MPalette.accentDeep,
     secondary: MPalette.gold,
     onSecondary: MPalette.ink,
-    secondaryContainer: Color(0xFFF0E6D2),
+    secondaryContainer: Color(0xFFEFE6CF),
     onSecondaryContainer: MPalette.goldDeep,
     tertiary: MPalette.accentDeep,
-    onTertiary: MPalette.bg,
+    onTertiary: MPalette.surface,
     error: Color(0xFFA84B3D),
-    onError: MPalette.bg,
+    onError: MPalette.surface,
     surface: MPalette.bg,
     onSurface: MPalette.ink,
     surfaceContainerHighest: MPalette.surface,
@@ -39,7 +41,7 @@ ThemeData marginaliaTheme() {
     shadow: Color(0x22000000),
     scrim: Color(0x66000000),
     inverseSurface: MPalette.ink,
-    onInverseSurface: MPalette.bg,
+    onInverseSurface: MPalette.surface,
     inversePrimary: Color(0xFFB4BFE8),
   );
 
@@ -82,7 +84,7 @@ ThemeData marginaliaTheme() {
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
         backgroundColor: MPalette.accent,
-        foregroundColor: MPalette.bg,
+        foregroundColor: MPalette.surface,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(12),
         ),
@@ -90,7 +92,7 @@ ThemeData marginaliaTheme() {
     ),
     floatingActionButtonTheme: const FloatingActionButtonThemeData(
       backgroundColor: MPalette.accent,
-      foregroundColor: MPalette.bg,
+      foregroundColor: MPalette.surface,
     ),
     chipTheme: base.chipTheme.copyWith(
       backgroundColor: MPalette.surface,

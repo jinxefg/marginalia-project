@@ -140,4 +140,25 @@ void main() {
       expect(earnedBadges(night).map((e) => e.badge.id), contains('night-owl'));
     });
   });
+
+  group('skyStars', () {
+    ReadingEvent fin(String bookId, DateTime at) => ReadingEvent(
+        id: newId(), at: at, type: ReadingEventType.finished, bookId: bookId);
+
+    test('one star per distinct finished book, in first-finish order', () {
+      final stars = skyStars([
+        fin('a', DateTime(2026, 1, 1)),
+        fin('b', DateTime(2026, 2, 1)),
+        fin('a', DateTime(2026, 3, 1)), // reread: no new star
+        ev(ReadingEventType.sessionLogged, DateTime(2026, 3, 2)),
+      ]);
+      expect([for (final s in stars) s.bookId], ['a', 'b']);
+      expect(stars.first.at, DateTime(2026, 1, 1));
+    });
+
+    test('empty log, empty sky; finishes without a bookId add nothing', () {
+      expect(skyStars([]), isEmpty);
+      expect(skyStars([ev(ReadingEventType.finished, DateTime(2026, 1, 1))]), isEmpty);
+    });
+  });
 }

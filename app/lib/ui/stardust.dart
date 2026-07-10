@@ -21,19 +21,27 @@ class StardustTheme {
 /// Curated, distinguishable-at-a-glance themes. Order matters: it's the
 /// hash space, so reordering or removing entries reshuffles every shelf.
 /// Append new themes at the end.
+///
+/// Retuned 2026-07-10 ("more distinction between the colors for the tiles"):
+/// each theme is anchored to its own hue — indigo / rose / teal / gold /
+/// green / violet / ember / ice / slate / navy / peach / olive / crimson /
+/// orchid — with deeper dark stops and more saturation, so adjacent rows
+/// never read as the same color family.
 const stardustThemes = [
-  StardustTheme('dusk', Color(0xFF3E4C7E), Color(0xFF6B7BB8), Color(0xFF9FB2E8)),
-  StardustTheme('rose nebula', Color(0xFF8E4A63), Color(0xFFC98BA0), Color(0xFFF2C4CF)),
-  StardustTheme('deep teal', Color(0xFF1F5F63), Color(0xFF4C9BA0), Color(0xFF9BD8DB)),
-  StardustTheme('starlight gold', Color(0xFF8A6A33), Color(0xFFC2A05E), Color(0xFFEED9A8)),
-  StardustTheme('aurora green', Color(0xFF2E6B4F), Color(0xFF63A583), Color(0xFFAEDDC2)),
-  StardustTheme('violet drift', Color(0xFF5A4A85), Color(0xFF8C7BBE), Color(0xFFC5B8ED)),
-  StardustTheme('ember sky', Color(0xFF9A4E38), Color(0xFFCE8264), Color(0xFFF3BCA4)),
-  StardustTheme('ice moon', Color(0xFF4A7290), Color(0xFF83AECB), Color(0xFFC6E2F2)),
-  StardustTheme('slate comet', Color(0xFF4B5261), Color(0xFF7C8497), Color(0xFFBCC3D4)),
-  StardustTheme('midnight sea', Color(0xFF27446B), Color(0xFF4F73A5), Color(0xFF9EBEE3)),
-  StardustTheme('peach dawn', Color(0xFFA96A4E), Color(0xFFD99C7E), Color(0xFFF6D4BC)),
-  StardustTheme('sage star', Color(0xFF5E7255), Color(0xFF90A585), Color(0xFFCBDCC0)),
+  StardustTheme('dusk', Color(0xFF35406F), Color(0xFF5F6FB0), Color(0xFFA9B7EA)),
+  StardustTheme('rose nebula', Color(0xFF8E3A5C), Color(0xFFC97795), Color(0xFFF2B7CA)),
+  StardustTheme('deep teal', Color(0xFF175E63), Color(0xFF3F9CA2), Color(0xFF90DCE0)),
+  StardustTheme('starlight gold', Color(0xFF8A6524), Color(0xFFC29B4A), Color(0xFFEDD494)),
+  StardustTheme('aurora green', Color(0xFF1F6B47), Color(0xFF52A67C), Color(0xFFA0DFC0)),
+  StardustTheme('violet drift', Color(0xFF553B8F), Color(0xFF8A6FC7), Color(0xFFC6AFEF)),
+  StardustTheme('ember sky', Color(0xFF96412A), Color(0xFFCE7A50), Color(0xFFF3B590)),
+  StardustTheme('ice moon', Color(0xFF3E7396), Color(0xFF7FB3D8), Color(0xFFC4E4F5)),
+  StardustTheme('slate comet', Color(0xFF4A5061), Color(0xFF7B8397), Color(0xFFBAC1D2)),
+  StardustTheme('midnight sea', Color(0xFF1D2F58), Color(0xFF40609E), Color(0xFF93B2E4)),
+  StardustTheme('peach dawn', Color(0xFFA5613C), Color(0xFFDA9C72), Color(0xFFF7D5B8)),
+  StardustTheme('sage star', Color(0xFF566D45), Color(0xFF8AA372), Color(0xFFC8DDB0)),
+  StardustTheme('red giant', Color(0xFF7E2537), Color(0xFFC1556A), Color(0xFFEFA6B4)),
+  StardustTheme('nova orchid', Color(0xFF75307C), Color(0xFFAF65B5), Color(0xFFE4ACE7)),
 ];
 
 /// FNV-1a over UTF-16 code units. Dart's String.hashCode is not specified
@@ -52,30 +60,34 @@ int stardustHash(String s) {
 /// into the same color family — three green rows in a row fails the
 /// "distinguishable at a glance" job). Values are indexes into
 /// [stardustThemes]. Custom genres fall through to the hash.
+/// Re-dealt 2026-07-10 for the distinction pass: no theme holds two genres
+/// likely to sit on the same shelf list (build 7 had Fiction+Mystery on one
+/// theme and History+Historical Fiction+Biography all gold). At most two
+/// genres share a theme, and only semantically-distant pairs.
 const _curated = <String, int>{
   'fantasy': 5, // violet drift
-  'science fiction': 9, // midnight sea
-  'sci-fi': 9,
+  'science fiction': 2, // deep teal — cyan reads sci-fi
+  'sci-fi': 2,
   'romance': 1, // rose nebula
-  'mystery': 0, // dusk — noir blue, distinct from Uncategorized's slate
-  'mystery & thriller': 0,
-  'thriller & suspense': 2, // deep teal
-  'horror': 6, // ember sky
-  'historical fiction': 3, // starlight gold
+  'mystery': 9, // midnight sea — noir deep navy
+  'mystery & thriller': 9,
+  'thriller & suspense': 6, // ember sky — burnt tension
+  'horror': 12, // red giant — blood crimson
+  'historical fiction': 11, // sage star — parchment olive
   'young adult': 10, // peach dawn
   "children's": 7, // ice moon
-  'classics': 11, // sage star
-  'short stories': 2, // deep teal
-  'poetry': 1, // rose nebula
-  'graphic novels': 6, // ember sky
-  'fiction': 0, // dusk
-  'biography & memoir': 3, // starlight gold
-  'true crime': 8, // slate comet
-  'history': 3, // starlight gold
-  'science & nature': 4, // aurora green
-  'self-help': 10, // peach dawn
-  'business': 2, // deep teal
-  'nonfiction': 9, // midnight sea
+  'classics': 3, // starlight gold — prestige
+  'short stories': 4, // aurora green
+  'poetry': 13, // nova orchid
+  'graphic novels': 6, // ember sky (pairs w/ thriller — distant shelves)
+  'fiction': 0, // dusk indigo
+  'biography & memoir': 10, // peach dawn (pairs w/ YA)
+  'true crime': 12, // red giant (pairs w/ horror)
+  'history': 3, // starlight gold (pairs w/ classics)
+  'science & nature': 2, // deep teal (pairs w/ sci-fi)
+  'self-help': 7, // ice moon (pairs w/ children's)
+  'business': 0, // dusk indigo (pairs w/ fiction)
+  'nonfiction': 8, // slate comet — the catch-all reads muted on purpose
   'uncategorized': 8, // slate comet — deliberately muted
 };
 
@@ -106,6 +118,7 @@ class StardustTile extends StatelessWidget {
   const StardustTile({
     super.key,
     required this.seedText,
+    this.themeText,
     this.borderRadius = 14,
     this.dim = false,
     this.child,
@@ -113,6 +126,11 @@ class StardustTile extends StatelessWidget {
 
   /// What the tile's look is derived from (the genre/shelf name).
   final String seedText;
+
+  /// When set, the color theme comes from this instead of [seedText] —
+  /// so a book spine can wear its genre's colors while keeping a star
+  /// pattern of its own.
+  final String? themeText;
   final double borderRadius;
 
   /// Slightly darkens the art (behind overlaid text).
@@ -125,7 +143,7 @@ class StardustTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(borderRadius),
       child: CustomPaint(
         painter: _StardustPainter(
-          theme: themeForGenre(seedText),
+          theme: themeForGenre(themeText ?? seedText),
           seed: stardustHash(seedText.trim().toLowerCase()),
           dim: dim,
         ),

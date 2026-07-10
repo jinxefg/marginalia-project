@@ -48,6 +48,14 @@ void main() {
       expect(picked.length, greaterThanOrEqualTo(4));
     });
 
+
+    test('themeText splits theme from star pattern (book spine mode)', () {
+      // Theme must come from the genre; the seed still comes from seedText.
+      expect(themeForGenre('Romance'), same(themeForGenre('romance')));
+      const tile = StardustTile(seedText: 'Some Book Title', themeText: 'Romance');
+      expect(tile.themeText, 'Romance');
+    });
+
     test('every theme is reachable and the list is append-only sized', () {
       expect(stardustThemes.length, greaterThanOrEqualTo(12));
     });
