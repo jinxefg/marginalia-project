@@ -2,76 +2,161 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../catalog/catalog.dart';
+import '../catalog/genre_lookup.dart';
+import '../catalog/genres.dart';
 import '../import/goodreads_csv.dart';
 import '../models/models.dart';
 import '../store/store.dart';
 import '../theme.dart';
 
-class LibraryScreen extends StatelessWidget {
+/// The library: one tab per Goodreads-style shelf (status), and inside each
+/// shelf the books grouped by genre with a cover-forward grid.
+class LibraryScreen extends StatefulWidget {
   const LibraryScreen({super.key, required this.store, required this.catalog});
 
   final MarginaliaStore store;
   final BookCatalog catalog;
 
   @override
+  State<LibraryScreen> createState() => _LibraryScreenState();
+}
+
+class _LibraryScreenState extends State<LibraryScreen> {
+  bool _autoTagging = false;
+
+  MarginaliaStore get store => widget.store;
+
+  @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Library'),
-        actions: [
-          IconButton(
-            tooltip: 'Import Goodreads library (CSV export)',
-            icon: const Icon(Icons.upload_file_outlined),
-            onPressed: () => _importGoodreads(context),
-          ),
-        ],
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openAddBook(context),
-        icon: const Icon(Icons.add),
-        label: const Text('Add book'),
-      ),
-      body: ListenableBuilder(
-        listenable: store,
-        builder: (context, _) {
-          if (store.books.isEmpty) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(32),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.menu_book_outlined, size: 56, color: MPalette.inkSoft),
-                    const SizedBox(height: 16),
-                    const Text(
-                      'No books yet.\nAdd one by search, import your Goodreads library,\nor import Kindle highlights from the Quotes tab.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(color: MPalette.inkSoft, height: 1.5),
-                    ),
-                    const SizedBox(height: 16),
-                    OutlinedButton.icon(
-                      onPressed: () => _importGoodreads(context),
-                      icon: const Icon(Icons.upload_file_outlined),
-                      label: const Text('Import Goodreads CSV'),
-                    ),
-                  ],
-                ),
-              ),
-            );
-          }
-          final books = store.books.reversed.toList();
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
-            itemCount: books.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, i) => _BookTile(
-              book: books[i],
-              store: store,
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          title: const Text('Library'),
+          actions: [
+            ListenableBuilder(
+              listenable: store,
+              builder: (context, _) {
+                final untagged = store.books.where((b) => b.genre == null).length;
+                if (untagged == 0) return const SizedBox.shrink();
+                return IconButton(
+                  tooltip: 'Find genres for $untagged book${untagged == 1 ? '' : 's'}',
+                  icon: _autoTagging
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.auto_awesome_outlined),
+                  onPressed: _autoTagging ? null : _autoTagGenres,
+                );
+              },
             ),
-          );
-        },
+            IconButton(
+              tooltip: 'Import Goodreads library (CSV export)',
+              icon: const Icon(Icons.upload_file_outlined),
+              onPressed: () => _importGoodreads(context),
+            ),
+          ],
+          bottom: TabBar(
+            labelStyle: const TextStyle(fontWeight: FontWeight.w600),
+            tabs: [
+              for (final s in _shelves)
+                Tab(
+                  child: ListenableBuilder(
+                    listenable: store,
+                    builder: (context, _) {
+                      final n = store.books.where((b) => b.status == s.status).length;
+                      return Text(n == 0 ? s.label : '${s.label} · $n');
+                    },
+                  ),
+                ),
+            ],
+          ),
+        ),
+        floatingActionButton: FloatingActionButton.extended(
+          onPressed: () => _openAddBook(context),
+          icon: const Icon(Icons.add),
+          label: const Text('Add book'),
+        ),
+        body: ListenableBuilder(
+          listenable: store,
+          builder: (context, _) {
+            if (store.books.isEmpty) return _emptyLibrary(context);
+            return TabBarView(
+              children: [
+                for (final s in _shelves)
+                  _ShelfView(
+                    store: store,
+                    status: s.status,
+                    emptyHint: s.emptyHint,
+                  ),
+              ],
+            );
+          },
+        ),
       ),
     );
+  }
+
+  Widget _emptyLibrary(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.menu_book_outlined, size: 56, color: MPalette.inkSoft),
+            const SizedBox(height: 16),
+            const Text(
+              'No books yet.\nAdd one by search, import your Goodreads library,\nor import Kindle highlights from the Quotes tab.',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: MPalette.inkSoft, height: 1.5),
+            ),
+            const SizedBox(height: 16),
+            OutlinedButton.icon(
+              onPressed: () => _importGoodreads(context),
+              icon: const Icon(Icons.upload_file_outlined),
+              label: const Text('Import Goodreads CSV'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Look up a genre for every uncategorized book. Catalog misses just stay
+  /// uncategorized; a re-run only retries those.
+  Future<void> _autoTagGenres() async {
+    final targets = store.books.where((b) => b.genre == null).toList();
+    if (targets.isEmpty) return;
+    setState(() => _autoTagging = true);
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.showSnackBar(SnackBar(
+      content: Text('Looking up genres for ${targets.length} book${targets.length == 1 ? '' : 's'}…'),
+    ));
+    final lookup = GenreLookup();
+    var tagged = 0;
+    // Small batches: fast enough for a few hundred books, polite to both APIs.
+    for (var i = 0; i < targets.length; i += 4) {
+      final batch = targets.skip(i).take(4).toList();
+      final genres = await Future.wait(batch.map(lookup.lookup));
+      for (var j = 0; j < batch.length; j++) {
+        if (genres[j] != null) {
+          await store.setGenre(batch[j], genres[j]);
+          tagged++;
+        }
+      }
+    }
+    if (mounted) setState(() => _autoTagging = false);
+    messenger.showSnackBar(SnackBar(
+      content: Text(
+        tagged == targets.length
+            ? 'Done — found genres for all $tagged.'
+            : 'Found genres for $tagged of ${targets.length}. '
+                'The rest stay in Uncategorized — set them from the book page.',
+      ),
+    ));
   }
 
   Future<void> _importGoodreads(BuildContext context) async {
@@ -120,100 +205,225 @@ class LibraryScreen extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => AddBookSheet(store: store, catalog: catalog),
+      builder: (_) => AddBookSheet(store: store, catalog: widget.catalog),
     );
   }
 }
 
-class _BookTile extends StatelessWidget {
-  const _BookTile({required this.book, required this.store});
+class _Shelf {
+  const _Shelf(this.status, this.label, this.emptyHint);
+  final BookStatus status;
+  final String label;
+  final String emptyHint;
+}
+
+const _shelves = [
+  _Shelf(BookStatus.reading, 'Reading', 'Nothing on the go.\nOpen a book and mark it "Reading".'),
+  _Shelf(BookStatus.wantToRead, 'To read', 'The to-read pile is empty —\na rare and suspicious state.'),
+  _Shelf(BookStatus.finished, 'Read', 'No finished books yet.\nThey land here when you mark one "Finished".'),
+];
+
+/// One status shelf: its books grouped into genre sections.
+class _ShelfView extends StatelessWidget {
+  const _ShelfView({required this.store, required this.status, required this.emptyHint});
+
+  final MarginaliaStore store;
+  final BookStatus status;
+  final String emptyHint;
+
+  @override
+  Widget build(BuildContext context) {
+    final books = store.books.where((b) => b.status == status).toList();
+    if (books.isEmpty) {
+      return Center(
+        child: Text(
+          emptyHint,
+          textAlign: TextAlign.center,
+          style: const TextStyle(color: MPalette.inkSoft, height: 1.6),
+        ),
+      );
+    }
+
+    // Genre sections, alphabetical, Uncategorized last.
+    final byGenre = <String, List<Book>>{};
+    for (final b in books) {
+      byGenre.putIfAbsent(b.genre ?? _uncategorized, () => []).add(b);
+    }
+    final genres = byGenre.keys.toList()
+      ..sort((a, b) {
+        if (a == _uncategorized) return 1;
+        if (b == _uncategorized) return -1;
+        return a.toLowerCase().compareTo(b.toLowerCase());
+      });
+    for (final g in genres) {
+      byGenre[g]!.sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    }
+
+    return CustomScrollView(
+      slivers: [
+        for (final g in genres) ...[
+          SliverToBoxAdapter(child: _GenreHeader(genre: g, count: byGenre[g]!.length)),
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+            sliver: SliverGrid.builder(
+              gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                maxCrossAxisExtent: 130,
+                mainAxisExtent: 232,
+                crossAxisSpacing: 14,
+                mainAxisSpacing: 14,
+              ),
+              itemCount: byGenre[g]!.length,
+              itemBuilder: (context, i) => _BookCell(book: byGenre[g]![i], store: store),
+            ),
+          ),
+        ],
+        const SliverToBoxAdapter(child: SizedBox(height: 96)),
+      ],
+    );
+  }
+}
+
+const _uncategorized = 'Uncategorized';
+
+class _GenreHeader extends StatelessWidget {
+  const _GenreHeader({required this.genre, required this.count});
+
+  final String genre;
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.baseline,
+        textBaseline: TextBaseline.alphabetic,
+        children: [
+          Text(
+            genre,
+            style: const TextStyle(
+              fontFamily: 'Lora',
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+              color: MPalette.ink,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text('$count', style: const TextStyle(fontSize: 13, color: MPalette.inkSoft)),
+          const SizedBox(width: 12),
+          const Expanded(child: Divider()),
+        ],
+      ),
+    );
+  }
+}
+
+/// A book on the shelf: cover with title/author beneath. Coverless books get
+/// a typeset placeholder so imports without cover art still look shelved.
+class _BookCell extends StatelessWidget {
+  const _BookCell({required this.book, required this.store});
 
   final Book book;
   final MarginaliaStore store;
 
   @override
   Widget build(BuildContext context) {
-    final quoteCount = store.quotes.where((q) => q.bookId == book.id).length;
-    final noteCount = store.notes.where((n) => n.bookId == book.id).length;
-    return Card(
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        leading: BookCover(url: book.coverUrl, width: 44),
-        title: Text(
-          book.title,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(fontWeight: FontWeight.w600),
-        ),
-        subtitle: Text(
-          [
+    return InkWell(
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        builder: (_) => BookSheet(book: book, store: store),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Center(
+              child: AspectRatio(
+                aspectRatio: 2 / 3,
+                child: BookCover(url: book.coverUrl, title: book.title, expand: true),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            book.title,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600, height: 1.25),
+          ),
+          const SizedBox(height: 2),
+          Text(
             book.authorLine,
-            if (quoteCount > 0) '$quoteCount quote${quoteCount == 1 ? '' : 's'}',
-            if (noteCount > 0) '$noteCount note${noteCount == 1 ? '' : 's'}',
-          ].join(' · '),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        trailing: _StatusChip(status: book.status),
-        onTap: () => showModalBottomSheet<void>(
-          context: context,
-          isScrollControlled: true,
-          useSafeArea: true,
-          builder: (_) => BookSheet(book: book, store: store),
-        ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 11.5, color: MPalette.inkSoft),
+          ),
+        ],
       ),
-    );
-  }
-}
-
-class _StatusChip extends StatelessWidget {
-  const _StatusChip({required this.status});
-
-  final BookStatus status;
-
-  @override
-  Widget build(BuildContext context) {
-    final (label, color) = switch (status) {
-      BookStatus.wantToRead => ('to read', MPalette.inkSoft),
-      BookStatus.reading => ('reading', MPalette.sageDeep),
-      BookStatus.finished => ('finished', MPalette.terracottaDark),
-    };
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-      decoration: BoxDecoration(
-        border: Border.all(color: color),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(label, style: TextStyle(fontSize: 12, color: color)),
     );
   }
 }
 
 class BookCover extends StatelessWidget {
-  const BookCover({super.key, required this.url, this.width = 44});
+  const BookCover({
+    super.key,
+    required this.url,
+    this.title,
+    this.width = 44,
+    this.expand = false,
+  });
 
   final String? url;
+
+  /// Shown typeset on the placeholder when there's no cover image.
+  final String? title;
   final double width;
+
+  /// Fill the parent (grid cells) instead of a fixed [width].
+  final bool expand;
 
   @override
   Widget build(BuildContext context) {
+    final w = expand ? null : width;
+    final h = expand ? null : width * 1.5;
     final placeholder = Container(
-      width: width,
-      height: width * 1.5,
+      width: w,
+      height: h,
       decoration: BoxDecoration(
         color: MPalette.creamDeep,
         border: Border.all(color: MPalette.line),
-        borderRadius: BorderRadius.circular(4),
+        borderRadius: BorderRadius.circular(6),
       ),
-      child: Icon(Icons.book_outlined, size: width * 0.5, color: MPalette.inkSoft),
+      child: title == null || !expand
+          ? Icon(Icons.book_outlined, size: (expand ? 24 : width * 0.5), color: MPalette.inkSoft)
+          : Padding(
+              padding: const EdgeInsets.all(8),
+              child: Center(
+                child: Text(
+                  title!,
+                  maxLines: 5,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    fontFamily: 'Lora',
+                    fontSize: 12,
+                    height: 1.3,
+                    color: MPalette.inkSoft,
+                  ),
+                ),
+              ),
+            ),
     );
     if (url == null) return placeholder;
     return ClipRRect(
-      borderRadius: BorderRadius.circular(4),
+      borderRadius: BorderRadius.circular(6),
       child: Image.network(
         url!,
-        width: width,
-        height: width * 1.5,
+        width: w,
+        height: h,
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => placeholder,
       ),
@@ -221,7 +431,7 @@ class BookCover extends StatelessWidget {
   }
 }
 
-/// Book detail sheet: change status, log a session, keep notes.
+/// Book detail sheet: change status/genre, log a session, keep notes.
 class BookSheet extends StatelessWidget {
   const BookSheet({super.key, required this.book, required this.store});
 
@@ -242,6 +452,7 @@ class BookSheet extends StatelessWidget {
             listenable: store,
             builder: (context, _) {
               final notes = store.notesForBook(book.id);
+              final quoteCount = store.quotes.where((q) => q.bookId == book.id).length;
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -265,6 +476,13 @@ class BookSheet extends StatelessWidget {
                             ),
                             const SizedBox(height: 4),
                             Text(book.authorLine, style: const TextStyle(color: MPalette.inkSoft)),
+                            if (quoteCount > 0) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                '$quoteCount quote${quoteCount == 1 ? '' : 's'} saved',
+                                style: const TextStyle(fontSize: 12.5, color: MPalette.inkSoft),
+                              ),
+                            ],
                           ],
                         ),
                       ),
@@ -280,7 +498,23 @@ class BookSheet extends StatelessWidget {
                     selected: {book.status},
                     onSelectionChanged: (s) => store.setStatus(book, s.first),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Text('Genre', style: TextStyle(color: MPalette.inkSoft)),
+                      const SizedBox(width: 10),
+                      ActionChip(
+                        label: Text(book.genre ?? 'Set a genre'),
+                        avatar: Icon(
+                          book.genre == null ? Icons.add : Icons.local_offer_outlined,
+                          size: 16,
+                          color: MPalette.sageDeep,
+                        ),
+                        onPressed: () => _pickGenre(context),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: () => _logSession(context),
                     icon: const Icon(Icons.timer_outlined),
@@ -332,6 +566,15 @@ class BookSheet extends StatelessWidget {
     );
   }
 
+  Future<void> _pickGenre(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => GenrePickerSheet(store: store, book: book),
+    );
+  }
+
   Future<void> _editNote(BuildContext context, {Note? note}) async {
     await showModalBottomSheet<void>(
       context: context,
@@ -374,6 +617,108 @@ class BookSheet extends StatelessWidget {
         );
       }
     }
+  }
+}
+
+/// Pick (or type) a genre for a book. Choices are the canonical list plus
+/// any genre already shelved in the library, so custom shelves stay one tap.
+class GenrePickerSheet extends StatefulWidget {
+  const GenrePickerSheet({super.key, required this.store, required this.book});
+
+  final MarginaliaStore store;
+  final Book book;
+
+  @override
+  State<GenrePickerSheet> createState() => _GenrePickerSheetState();
+}
+
+class _GenrePickerSheetState extends State<GenrePickerSheet> {
+  final _custom = TextEditingController();
+
+  @override
+  void dispose() {
+    _custom.dispose();
+    super.dispose();
+  }
+
+  Future<void> _set(String? genre) async {
+    await widget.store.setGenre(widget.book, genre);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final inLibrary = {
+      for (final b in widget.store.books)
+        if (b.genre != null) b.genre!,
+    };
+    final options = [
+      ...kGenres,
+      ...(inLibrary.difference(kGenres.toSet()).toList()..sort()),
+    ];
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Genre',
+              style: TextStyle(fontFamily: 'Lora', fontSize: 20, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              widget.book.title,
+              style: const TextStyle(color: MPalette.inkSoft),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 14),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final g in options)
+                  ChoiceChip(
+                    label: Text(g),
+                    selected: widget.book.genre == g,
+                    onSelected: (_) => _set(g),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _custom,
+                    textCapitalization: TextCapitalization.words,
+                    decoration: const InputDecoration(hintText: 'Or type your own…'),
+                    onSubmitted: (v) => _set(v),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () => _set(_custom.text),
+                  child: const Text('Set'),
+                ),
+              ],
+            ),
+            if (widget.book.genre != null) ...[
+              const SizedBox(height: 12),
+              TextButton.icon(
+                onPressed: () => _set(null),
+                icon: const Icon(Icons.clear, size: 18),
+                label: const Text('Remove genre'),
+              ),
+            ],
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
   }
 }
 
@@ -548,6 +893,7 @@ class _AddBookSheetState extends State<AddBookSheet> {
       isbn13: cb.isbn13,
       coverUrl: cb.coverUrl,
       pageCount: cb.pageCount,
+      genre: cb.genre,
       source: Sources.catalog,
     ));
     if (mounted) {
@@ -598,7 +944,11 @@ class _AddBookSheetState extends State<AddBookSheet> {
                     return ListTile(
                       leading: BookCover(url: cb.coverUrl, width: 36),
                       title: Text(cb.title, maxLines: 2, overflow: TextOverflow.ellipsis),
-                      subtitle: Text(cb.authorLine, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      subtitle: Text(
+                        [cb.authorLine, if (cb.genre != null) cb.genre!].join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
                       trailing: const Icon(Icons.add_circle_outline),
                       onTap: () => _add(cb),
                     );

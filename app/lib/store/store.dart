@@ -127,6 +127,18 @@ class MarginaliaStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reshelve a book under a genre (null = uncategorized). Not a reading
+  /// event — organizing the shelf isn't reading activity.
+  Future<void> setGenre(Book book, String? genre) async {
+    final g = genre?.trim();
+    final next = (g == null || g.isEmpty) ? null : g;
+    if (book.genre == next) return;
+    book.genre = next;
+    book.updatedAt = DateTime.now().toUtc();
+    await _persist();
+    notifyListeners();
+  }
+
   Future<void> logSession(Book book, int pages) async {
     _record(
       ReadingEventType.sessionLogged,

@@ -7,6 +7,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'genres.dart';
+
 class CatalogBook {
   const CatalogBook({
     required this.title,
@@ -14,6 +16,7 @@ class CatalogBook {
     this.isbn13,
     this.coverUrl,
     this.pageCount,
+    this.genre,
   });
 
   final String title;
@@ -21,6 +24,10 @@ class CatalogBook {
   final String? isbn13;
   final String? coverUrl;
   final int? pageCount;
+
+  /// Canonical shelf genre inferred from the catalog's subject data, when
+  /// the API returned any. See genres.dart.
+  final String? genre;
 
   String get authorLine => authors.isEmpty ? 'Unknown author' : authors.join(', ');
 }
@@ -37,7 +44,7 @@ class OpenLibraryCatalog implements BookCatalog {
   Future<List<CatalogBook>> search(String query) async {
     final uri = Uri.https('openlibrary.org', '/search.json', {
       'q': query,
-      'fields': 'title,author_name,cover_i,isbn,number_of_pages_median',
+      'fields': 'title,author_name,cover_i,isbn,number_of_pages_median,subject',
       'limit': '20',
     });
     final res = await _client.get(uri);
@@ -62,6 +69,7 @@ class OpenLibraryCatalog implements BookCatalog {
           ? null
           : 'https://covers.openlibrary.org/b/id/$coverId-M.jpg',
       pageCount: (d['number_of_pages_median'] as num?)?.toInt(),
+      genre: genreFromSubjects((d['subject'] as List? ?? const []).cast<String>()),
     );
   }
 }
@@ -102,6 +110,7 @@ class GoogleBooksCatalog implements BookCatalog {
       isbn13: isbn13,
       coverUrl: thumb,
       pageCount: (v['pageCount'] as num?)?.toInt(),
+      genre: genreFromSubjects((v['categories'] as List? ?? const []).cast<String>()),
     );
   }
 }

@@ -22,6 +22,7 @@ class Book {
     this.pageCount,
     this.source = Sources.manual,
     this.status = BookStatus.wantToRead,
+    this.genre,
     DateTime? updatedAt,
   }) : updatedAt = updatedAt ?? DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
 
@@ -33,6 +34,10 @@ class Book {
   final int? pageCount;
   final String source;
   BookStatus status;
+
+  /// Shelf genre ("Fantasy", "Biography & Memoir", …). One per book — the
+  /// library groups each status shelf by this. Null = uncategorized.
+  String? genre;
 
   /// Last local mutation, UTC. Sync resolves conflicts last-write-wins on
   /// this, so the store bumps it on every change it makes to the book.
@@ -49,6 +54,7 @@ class Book {
         if (pageCount != null) 'pageCount': pageCount,
         'source': source,
         'status': status.name,
+        if (genre != null) 'genre': genre,
         'updatedAt': updatedAt.toUtc().toIso8601String(),
       };
 
@@ -61,6 +67,7 @@ class Book {
         pageCount: j['pageCount'] as int?,
         source: j['source'] as String? ?? Sources.manual,
         status: BookStatus.values.asNameMap()[j['status']] ?? BookStatus.wantToRead,
+        genre: j['genre'] as String?,
         // Pre-sync documents have no updatedAt: epoch, so any synced copy wins.
         updatedAt: j['updatedAt'] != null ? DateTime.parse(j['updatedAt'] as String) : null,
       );
