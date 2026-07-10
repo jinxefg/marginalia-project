@@ -5,16 +5,20 @@ import 'package:flutter/material.dart';
 /// tint while cards float ABOVE it in near-white — build 7's near-white
 /// page made everything wash together, which is what "we need a different
 /// shade for background" was about. Blue-leaning, never violet.
+///
+/// Build 9 dim pass ("less bright ... rough on eyes"): everything light
+/// dropped a notch — deeper page, cards off-white instead of near-white,
+/// ink softened a touch. Same twilight family, lamplight instead of noon.
 abstract final class MPalette {
-  static const bg = Color(0xFFE4E8F5); // page background, twilight
-  static const surface = Color(0xFFF7F8FD); // cards / sheets float above it
-  static const accent = Color(0xFF4F60A0); // primary actions, dusk blue
+  static const bg = Color(0xFFD6DBEB); // page background, deeper twilight
+  static const surface = Color(0xFFEDEFF7); // cards / sheets float above it
+  static const accent = Color(0xFF4C5C99); // primary actions, dusk blue
   static const accentDeep = Color(0xFF3A4984);
-  static const gold = Color(0xFFC2A05E); // starlight — highlights, earned
-  static const goldDeep = Color(0xFF9C7C3F);
-  static const ink = Color(0xFF2A2E45); // primary text, deep-space navy
-  static const inkSoft = Color(0xFF626886); // secondary text
-  static const line = Color(0xFFC7CDE2); // hairline borders
+  static const gold = Color(0xFFBB9A59); // starlight — highlights, earned
+  static const goldDeep = Color(0xFF97783D);
+  static const ink = Color(0xFF2C3046); // primary text, deep-space navy
+  static const inkSoft = Color(0xFF5F6480); // secondary text
+  static const line = Color(0xFFBCC3DA); // hairline borders
 }
 
 ThemeData marginaliaTheme() {
@@ -22,11 +26,11 @@ ThemeData marginaliaTheme() {
     brightness: Brightness.light,
     primary: MPalette.accent,
     onPrimary: MPalette.surface,
-    primaryContainer: Color(0xFFD2D9F0),
+    primaryContainer: Color(0xFFC6CEE8),
     onPrimaryContainer: MPalette.accentDeep,
     secondary: MPalette.gold,
     onSecondary: MPalette.ink,
-    secondaryContainer: Color(0xFFEFE6CF),
+    secondaryContainer: Color(0xFFE6DCC2),
     onSecondaryContainer: MPalette.goldDeep,
     tertiary: MPalette.accentDeep,
     onTertiary: MPalette.surface,

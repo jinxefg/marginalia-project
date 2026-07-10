@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart' hide Badge;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -41,7 +43,7 @@ class _StatsScreenState extends State<StatsScreen> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
-              _SkyPanel(stars: stars),
+              SkyPanel(stars: stars),
               const SizedBox(height: 14),
               _MomentumLine(
                 current: currentStreak(events),
@@ -49,13 +51,23 @@ class _StatsScreenState extends State<StatsScreen> {
                 hasEverRead: activityDays(events).isNotEmpty,
               ),
               const SizedBox(height: 24),
-              const Text(
-                'Badges',
-                style: TextStyle(fontFamily: 'Lora', fontSize: 20, fontWeight: FontWeight.w600),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: [
+                  const Text(
+                    'Badges',
+                    style: TextStyle(fontFamily: 'Lora', fontSize: 20, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '${earnedIds.length} of ${allBadges().length}',
+                    style: const TextStyle(fontSize: 13, color: MPalette.inkSoft),
+                  ),
+                ],
               ),
               const SizedBox(height: 12),
-              for (final badge in allBadges())
-                _BadgeTile(badge: badge, earned: earnedIds.contains(badge.id)),
+              _BadgeGrid(earnedIds: earnedIds),
               const SizedBox(height: 24),
               const Text(
                 'The record',
@@ -98,20 +110,58 @@ class _StatsScreenState extends State<StatsScreen> {
 
 /// The night-sky hero: one star per finished book, positions seeded from
 /// the book id so the sky is the same on every device and never reshuffles.
-class _SkyPanel extends StatelessWidget {
-  const _SkyPanel({required this.stars});
+/// The stars breathe — a slow, seeded twinkle — but they never move:
+/// motion in place reads as starlight, motion across the sky reads as
+/// fireflies (Allysa's veto, 2026-07-10).
+class SkyPanel extends StatefulWidget {
+  const SkyPanel({super.key, required this.stars});
 
   final List<({String bookId, DateTime at})> stars;
 
+  /// Tests set this: a repeating animation makes pumpAndSettle wait
+  /// forever. The still frame is also what reduced-motion users get.
+  static bool debugDisableAnimation = false;
+
+  @override
+  State<SkyPanel> createState() => _SkyPanelState();
+}
+
+class _SkyPanelState extends State<SkyPanel>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _twinkle = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 7),
+  );
+
+  @override
+  void dispose() {
+    _twinkle.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final n = stars.length;
+    final still = SkyPanel.debugDisableAnimation ||
+        (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
+    if (still) {
+      _twinkle.stop();
+    } else if (!_twinkle.isAnimating) {
+      _twinkle.repeat();
+    }
+    final n = widget.stars.length;
     return ClipRRect(
       borderRadius: BorderRadius.circular(18),
       child: SizedBox(
         height: 190,
-        child: CustomPaint(
-          painter: _SkyPainter(bookIds: [for (final s in stars) s.bookId]),
+        child: AnimatedBuilder(
+          animation: _twinkle,
+          builder: (context, child) => CustomPaint(
+            painter: _SkyPainter(
+              bookIds: [for (final s in widget.stars) s.bookId],
+              t: still ? 0.35 : _twinkle.value,
+            ),
+            child: child,
+          ),
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: Align(
@@ -152,9 +202,12 @@ class _SkyPanel extends StatelessWidget {
 }
 
 class _SkyPainter extends CustomPainter {
-  const _SkyPainter({required this.bookIds});
+  const _SkyPainter({required this.bookIds, required this.t});
 
   final List<String> bookIds;
+
+  /// Twinkle phase, 0..1 over one animation loop.
+  final double t;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -179,37 +232,51 @@ class _SkyPainter extends CustomPainter {
     }
 
     // One star per finished book. Deterministic per book id: her sky is
-    // hers, identically, on every device.
-    final starPaint = Paint();
+    // hers, identically, on every device. Positions are fixed; only the
+    // light breathes. Each star gets its own phase and tempo (1–2 cycles
+    // per loop, integer so the loop seam is invisible).
     for (var i = 0; i < bookIds.length; i++) {
       final rng = _SkyRng(stardustHash(bookIds[i]));
       final p = Offset(
         size.width * (0.05 + 0.90 * rng.next()),
         size.height * (0.06 + 0.72 * rng.next()),
       );
-      final r = 1.3 + 1.5 * rng.next();
+      final r = 1.5 + 1.6 * rng.next();
       final gold = rng.next() < 0.3;
-      starPaint.color = gold ? const Color(0xFFEDD494) : Colors.white;
-      canvas.drawCircle(p, r, starPaint);
-      // Soft halo so stars read at a glance, not as specks.
-      starPaint.color = starPaint.color.withValues(alpha: 0.22);
-      canvas.drawCircle(p, r * 2.6, starPaint);
+      final phase = rng.next();
+      final cycles = 1 + (rng.next() * 2).floor(); // 1 or 2, whole = seamless
+      final tw = 0.62 +
+          0.38 * (0.5 + 0.5 * math.sin(2 * math.pi * (t * cycles + phase)));
+      final color = gold ? const Color(0xFFEDD494) : Colors.white;
 
-      // The newest star gets the four-point sparkle — tonight's addition.
+      // Four-point spikes make it a star, not a firefly.
+      final len = r * (2.4 + 1.4 * tw);
+      final spikes = Paint()
+        ..color = color.withValues(alpha: 0.55 + 0.45 * tw)
+        ..strokeWidth = 1.0
+        ..strokeCap = StrokeCap.round;
+      canvas.drawLine(p - Offset(0, len), p + Offset(0, len), spikes);
+      canvas.drawLine(p - Offset(len, 0), p + Offset(len, 0), spikes);
+
+      final core = Paint()..color = color.withValues(alpha: 0.75 + 0.25 * tw);
+      canvas.drawCircle(p, r * (0.75 + 0.25 * tw), core);
+      // Soft halo so stars read at a glance, not as specks.
+      core.color = color.withValues(alpha: 0.10 + 0.16 * tw);
+      canvas.drawCircle(p, r * 2.8, core);
+
+      // The newest star shines brightest — longer diagonal sparkle too.
       if (i == bookIds.length - 1) {
-        final len = r * 4.5;
-        final sparkle = Paint()
-          ..color = Colors.white.withValues(alpha: 0.9)
-          ..strokeWidth = 1.1
-          ..strokeCap = StrokeCap.round;
-        canvas.drawLine(p - Offset(0, len), p + Offset(0, len), sparkle);
-        canvas.drawLine(p - Offset(len, 0), p + Offset(len, 0), sparkle);
+        final dl = len * 0.5;
+        canvas.drawLine(
+            p - Offset(dl, dl), p + Offset(dl, dl), spikes..strokeWidth = 0.8);
+        canvas.drawLine(p - Offset(-dl, dl), p + Offset(-dl, -dl), spikes);
       }
     }
   }
 
   @override
-  bool shouldRepaint(_SkyPainter old) => old.bookIds.length != bookIds.length;
+  bool shouldRepaint(_SkyPainter old) =>
+      old.bookIds.length != bookIds.length || old.t != t;
 }
 
 /// xorshift32, same family as the stardust tiles — stable everywhere.
@@ -301,8 +368,40 @@ class _RecordLine extends StatelessWidget {
   }
 }
 
-class _BadgeTile extends StatelessWidget {
-  const _BadgeTile({required this.badge, required this.earned});
+/// All the badges in a few compact rows — earned ones first — instead of
+/// the old one-per-line list that made the page a mile long (Allysa,
+/// 2026-07-10: sort them so scrolling isn't forever, but don't hide them).
+/// Tap any badge for its story.
+class _BadgeGrid extends StatelessWidget {
+  const _BadgeGrid({required this.earnedIds});
+
+  final Set<String> earnedIds;
+
+  @override
+  Widget build(BuildContext context) {
+    final badges = allBadges()
+      ..sort((a, b) {
+        final ea = earnedIds.contains(a.id) ? 0 : 1;
+        final eb = earnedIds.contains(b.id) ? 0 : 1;
+        return ea - eb; // earned first, registry order within each group
+      });
+    return GridView.count(
+      crossAxisCount: 4,
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      mainAxisSpacing: 10,
+      crossAxisSpacing: 6,
+      childAspectRatio: 0.72,
+      children: [
+        for (final b in badges)
+          _BadgeCell(badge: b, earned: earnedIds.contains(b.id)),
+      ],
+    );
+  }
+}
+
+class _BadgeCell extends StatelessWidget {
+  const _BadgeCell({required this.badge, required this.earned});
 
   final Badge badge;
   final bool earned;
@@ -312,8 +411,8 @@ class _BadgeTile extends StatelessWidget {
     // Unlocked: warm-blue icon in a gold-ringed disc (Allysa, 2026-07-10 —
     // "a warm blue ... with maybe a gold outline"). Locked stays quiet.
     final disc = Container(
-      width: 42,
-      height: 42,
+      width: 46,
+      height: 46,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: earned ? MPalette.accent.withValues(alpha: 0.13) : Colors.transparent,
@@ -324,20 +423,59 @@ class _BadgeTile extends StatelessWidget {
       ),
       child: Icon(
         badge.icon,
-        size: 22,
+        size: 23,
         color: earned ? MPalette.accent : MPalette.inkSoft,
       ),
     );
-    return Opacity(
-      opacity: earned ? 1 : 0.5,
-      child: ListTile(
-        contentPadding: EdgeInsets.zero,
-        leading: disc,
-        title: Text(badge.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(badge.description),
-        trailing: earned
-            ? const Icon(LucideIcons.circleCheck, color: MPalette.goldDeep, size: 20)
-            : const Icon(LucideIcons.lock, color: MPalette.inkSoft, size: 18),
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Row(
+            children: [
+              Icon(badge.icon,
+                  size: 24, color: earned ? MPalette.accent : MPalette.inkSoft),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(badge.name,
+                    style: const TextStyle(fontFamily: 'Lora', fontSize: 19)),
+              ),
+            ],
+          ),
+          content: Text(
+            '${badge.description}${earned ? '' : '\n\nStill waiting for you.'}',
+            style: const TextStyle(height: 1.4),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('Close'),
+            ),
+          ],
+        ),
+      ),
+      child: Opacity(
+        opacity: earned ? 1 : 0.45,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            disc,
+            const SizedBox(height: 5),
+            Text(
+              badge.name,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 10.5,
+                height: 1.15,
+                fontWeight: earned ? FontWeight.w600 : FontWeight.w400,
+                color: earned ? MPalette.ink : MPalette.inkSoft,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

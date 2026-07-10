@@ -140,6 +140,35 @@ class MarginaliaStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Fill missing metadata (cover / page count / genre) found by
+  /// enrichment. Never overwrites a field the book already has — a cover
+  /// or genre she chose stays hers. Returns true if anything changed.
+  Future<bool> fillMeta(
+    Book book, {
+    String? coverUrl,
+    int? pageCount,
+    String? genre,
+  }) async {
+    var changed = false;
+    if (book.coverUrl == null && coverUrl != null) {
+      book.coverUrl = coverUrl;
+      changed = true;
+    }
+    if (book.pageCount == null && pageCount != null && pageCount > 0) {
+      book.pageCount = pageCount;
+      changed = true;
+    }
+    if (book.genre == null && genre != null && genre.trim().isNotEmpty) {
+      book.genre = genre.trim();
+      changed = true;
+    }
+    if (!changed) return false;
+    book.updatedAt = DateTime.now().toUtc();
+    await _persist();
+    notifyListeners();
+    return true;
+  }
+
   Future<void> logSession(Book book, int pages) async {
     _record(
       ReadingEventType.sessionLogged,

@@ -101,16 +101,37 @@ class SyncService extends ChangeNotifier {
         token: code,
       );
 
+  /// Whether this account has a password set. Supabase doesn't expose it
+  /// directly, so we keep a metadata flag — stamped when a password is set
+  /// through the app, or backfilled the moment a password sign-in works
+  /// (which proves one exists).
+  bool get hasPassword => user?.userMetadata?['has_password'] == true;
+
   /// Email + password: no email round-trip at all, so it works in any
   /// context (pinned home-screen app included) and never touches the email
   /// sender's rate limit. The password is set once from a signed-in device.
-  Future<void> signInWithPassword(String email, String password) =>
-      _client.auth.signInWithPassword(email: email, password: password);
+  Future<void> signInWithPassword(String email, String password) async {
+    await _client.auth.signInWithPassword(email: email, password: password);
+    if (!hasPassword) {
+      // Signing in WITH a password proves the account has one; backfill the
+      // flag for accounts that set theirs before the flag existed. Best
+      // effort — the sign-in itself already succeeded.
+      try {
+        await _client.auth
+            .updateUser(UserAttributes(data: {'has_password': true}));
+      } on Exception {
+        // ignore: the flag heals on the next password action
+      }
+    }
+    notifyListeners();
+  }
 
   /// Gives the signed-in account a password (or replaces the old one) so
   /// every future device can skip the email dance entirely.
   Future<void> setPassword(String password) async {
-    await _client.auth.updateUser(UserAttributes(password: password));
+    await _client.auth.updateUser(
+      UserAttributes(password: password, data: {'has_password': true}),
+    );
     notifyListeners();
   }
 

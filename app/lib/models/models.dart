@@ -31,8 +31,11 @@ class Book {
   final String title;
   final List<String> authors;
   final String? isbn13;
-  final String? coverUrl;
-  final int? pageCount;
+
+  /// Cover and page count are mutable so metadata enrichment can fill
+  /// them in after import (Goodreads CSVs carry neither).
+  String? coverUrl;
+  int? pageCount;
   final String source;
   BookStatus status;
 

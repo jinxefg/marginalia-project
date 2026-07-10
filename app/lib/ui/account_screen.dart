@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../config.dart';
 import '../sync/auth_errors.dart';
+import '../sync/notes_migration.dart';
 import '../sync/sync_service.dart';
 import '../theme.dart';
 
@@ -323,6 +325,10 @@ class _SignedIn extends StatefulWidget {
 class _SignedInState extends State<_SignedIn> {
   final _newPassword = TextEditingController();
   bool _settingPassword = false;
+  // The form stays tucked away until asked for — a permanently open
+  // "set a password" box after you've already set one reads as "did it
+  // not work?" (Allysa, 2026-07-10).
+  bool _passwordFormOpen = false;
   String? _passwordError;
 
   SyncService get sync => widget.sync;
@@ -346,6 +352,7 @@ class _SignedInState extends State<_SignedIn> {
       await sync.setPassword(_newPassword.text);
       _newPassword.clear();
       if (mounted) {
+        setState(() => _passwordFormOpen = false);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
           content: Text('Password set — sign in with it on any device, '
               'no email needed.'),
@@ -411,66 +418,144 @@ class _SignedInState extends State<_SignedIn> {
         if (sync.notesTableMissing) ...[
           const SizedBox(height: 16),
           Card(
-            child: ListTile(
-              leading: const Icon(LucideIcons.stickyNote, color: MPalette.accentDeep),
-              title: const Text('Notes aren’t syncing yet'),
-              subtitle: const Text(
-                'Your book notes are safe on this device, but the backend '
-                'needs one more table. Run supabase/migrations/'
-                '2026-07-10-notes.sql in the Supabase SQL editor '
-                '(SETUP.md step 2b) and they’ll sync on the next round.',
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Row(children: [
+                    Icon(LucideIcons.stickyNote, color: MPalette.accentDeep),
+                    SizedBox(width: 12),
+                    Expanded(
+                      child: Text('Notes aren’t syncing yet',
+                          style: TextStyle(fontWeight: FontWeight.w600)),
+                    ),
+                  ]),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'Your book notes are safe on this device, but the '
+                    'backend needs one more table. Copy the SQL below, '
+                    'paste it into the Supabase SQL editor (Dashboard → '
+                    'SQL Editor → New query) and press Run — notes sync '
+                    'from the next round on.',
+                    style: TextStyle(color: MPalette.inkSoft, height: 1.4),
+                  ),
+                  const SizedBox(height: 10),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: FilledButton.tonalIcon(
+                      onPressed: () async {
+                        await Clipboard.setData(
+                            const ClipboardData(text: notesMigrationSql));
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                                content: Text('SQL copied — paste it into '
+                                    'the Supabase SQL editor and Run.')),
+                          );
+                        }
+                      },
+                      icon: const Icon(LucideIcons.copy, size: 16),
+                      label: const Text('Copy the SQL'),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
         ],
         const SizedBox(height: 16),
         Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Row(children: [
-                  Icon(LucideIcons.lock, color: MPalette.gold),
-                  SizedBox(width: 12),
-                  Text('Password sign-in',
-                      style: TextStyle(fontWeight: FontWeight.w600)),
-                ]),
-                const SizedBox(height: 8),
-                const Text(
-                  'Set a password once and every device signs in with '
-                  'email + password — no emailed codes, no send limits.',
-                  style: TextStyle(color: MPalette.inkSoft, height: 1.4),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _newPassword,
-                  obscureText: true,
-                  decoration: const InputDecoration(
-                    labelText: 'New password',
-                    border: OutlineInputBorder(),
-                    isDense: true,
+          child: _passwordFormOpen
+              ? Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(children: [
+                        const Icon(LucideIcons.lock, color: MPalette.gold),
+                        const SizedBox(width: 12),
+                        Text(
+                            sync.hasPassword
+                                ? 'Change password'
+                                : 'Set a password',
+                            style:
+                                const TextStyle(fontWeight: FontWeight.w600)),
+                      ]),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Every device signs in with email + password — '
+                        'no emailed codes, no send limits.',
+                        style: TextStyle(color: MPalette.inkSoft, height: 1.4),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: _newPassword,
+                        obscureText: true,
+                        autofocus: true,
+                        decoration: const InputDecoration(
+                          labelText: 'New password',
+                          border: OutlineInputBorder(),
+                          isDense: true,
+                        ),
+                        onSubmitted: (_) => _setPassword(),
+                      ),
+                      if (_passwordError != null) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          _passwordError!,
+                          style: TextStyle(
+                              color: Theme.of(context).colorScheme.error),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          TextButton(
+                            onPressed: () => setState(() {
+                              _passwordFormOpen = false;
+                              _passwordError = null;
+                              _newPassword.clear();
+                            }),
+                            child: const Text('Cancel'),
+                          ),
+                          const SizedBox(width: 8),
+                          FilledButton.tonal(
+                            onPressed: _settingPassword ? null : _setPassword,
+                            child: Text(_settingPassword
+                                ? 'Saving…'
+                                : 'Save password'),
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                  onSubmitted: (_) => _setPassword(),
-                ),
-                if (_passwordError != null) ...[
-                  const SizedBox(height: 8),
-                  Text(
-                    _passwordError!,
-                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                )
+              // Collapsed by default: once a password exists this is a
+              // quiet "it's on" row, not a nagging empty form.
+              : ListTile(
+                  leading: Icon(
+                    sync.hasPassword
+                        ? LucideIcons.lockKeyhole
+                        : LucideIcons.lock,
+                    color: sync.hasPassword
+                        ? MPalette.gold
+                        : MPalette.inkSoft,
                   ),
-                ],
-                const SizedBox(height: 12),
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: FilledButton.tonal(
-                    onPressed: _settingPassword ? null : _setPassword,
-                    child: Text(_settingPassword ? 'Saving…' : 'Set password'),
+                  title: Text(sync.hasPassword
+                      ? 'Password sign-in is on'
+                      : 'Password sign-in'),
+                  subtitle: Text(sync.hasPassword
+                      ? 'This account signs in with email + password.'
+                      : 'Set a password once — no emailed codes, '
+                          'no send limits.'),
+                  trailing: TextButton(
+                    onPressed: () =>
+                        setState(() => _passwordFormOpen = true),
+                    child: Text(sync.hasPassword ? 'Change' : 'Set it up'),
                   ),
                 ),
-              ],
-            ),
-          ),
         ),
         const SizedBox(height: 32),
         OutlinedButton.icon(

@@ -5,6 +5,7 @@ import 'package:marginalia/main.dart';
 import 'package:marginalia/models/models.dart';
 import 'package:marginalia/store/storage.dart';
 import 'package:marginalia/store/store.dart';
+import 'package:marginalia/ui/stats_screen.dart';
 
 class _FakeCatalog implements BookCatalog {
   @override
@@ -12,6 +13,10 @@ class _FakeCatalog implements BookCatalog {
 }
 
 void main() {
+  // The sky's twinkle loop repeats forever — pumpAndSettle would never
+  // settle. The still frame is the same one reduced-motion users get.
+  setUpAll(() => SkyPanel.debugDisableAnimation = true);
+
   testWidgets('app boots and all four tabs render', (tester) async {
     final store = MarginaliaStore(InMemoryStorage());
     await store.load();

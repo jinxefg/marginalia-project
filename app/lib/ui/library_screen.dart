@@ -3,11 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../catalog/catalog.dart';
-import '../catalog/genre_lookup.dart';
+import '../catalog/enrich.dart';
 import '../catalog/genres.dart';
 import '../import/goodreads_csv.dart';
 import '../library/shelves.dart';
 import '../models/models.dart';
+import '../stats/reading_time.dart';
 import '../store/store.dart';
 import '../theme.dart';
 import 'stardust.dart';
@@ -27,7 +28,7 @@ class LibraryScreen extends StatefulWidget {
 }
 
 class _LibraryScreenState extends State<LibraryScreen> {
-  bool _autoTagging = false;
+  bool _enriching = false;
 
   MarginaliaStore get store => widget.store;
 
@@ -40,19 +41,20 @@ class _LibraryScreenState extends State<LibraryScreen> {
           ListenableBuilder(
             listenable: store,
             builder: (context, _) {
-              final untagged = store.books.where((b) => b.genre == null).length;
-              if (untagged == 0) return const SizedBox.shrink();
+              final missing =
+                  store.books.where(MetadataEnricher.needsMeta).length;
+              if (missing == 0) return const SizedBox.shrink();
               return IconButton(
                 tooltip:
-                    'Find genres for $untagged book${untagged == 1 ? '' : 's'}',
-                icon: _autoTagging
+                    'Find covers, genres & page counts for $missing book${missing == 1 ? '' : 's'}',
+                icon: _enriching
                     ? const SizedBox(
                         width: 18,
                         height: 18,
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(LucideIcons.sparkles),
-                onPressed: _autoTagging ? null : _autoTagGenres,
+                onPressed: _enriching ? null : _enrichLibrary,
               );
             },
           ),
@@ -172,41 +174,55 @@ class _LibraryScreenState extends State<LibraryScreen> {
     );
   }
 
-  /// Look up a genre for every uncategorized book. Catalog misses just stay
-  /// uncategorized; a re-run only retries those.
-  Future<void> _autoTagGenres() async {
-    final targets = store.books.where((b) => b.genre == null).toList();
+  /// Fill covers, page counts, and genres for every book missing any of
+  /// them — Open Library (the Internet Archive's catalog) + Google Books.
+  /// Misses just stay as they are; a re-run only retries those.
+  Future<void> _enrichLibrary() async {
+    final targets = store.books.where(MetadataEnricher.needsMeta).toList();
     if (targets.isEmpty) return;
-    setState(() => _autoTagging = true);
+    setState(() => _enriching = true);
     final messenger = ScaffoldMessenger.of(context);
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          'Looking up genres for ${targets.length} book${targets.length == 1 ? '' : 's'}…',
+          'Looking up covers, genres & page counts for ${targets.length} '
+          'book${targets.length == 1 ? '' : 's'}…',
         ),
       ),
     );
-    final lookup = GenreLookup();
-    var tagged = 0;
+    final enricher = MetadataEnricher();
+    var covers = 0, genres = 0, pages = 0;
     // Small batches: fast enough for a few hundred books, polite to both APIs.
     for (var i = 0; i < targets.length; i += 4) {
       final batch = targets.skip(i).take(4).toList();
-      final genres = await Future.wait(batch.map(lookup.lookup));
+      final metas = await Future.wait(batch.map(enricher.lookup));
       for (var j = 0; j < batch.length; j++) {
-        if (genres[j] != null) {
-          await store.setGenre(batch[j], genres[j]);
-          tagged++;
-        }
+        final b = batch[j];
+        final m = metas[j];
+        if (m.coverUrl != null && b.coverUrl == null) covers++;
+        if (m.pageCount != null && b.pageCount == null) pages++;
+        if (m.genre != null && b.genre == null) genres++;
+        await store.fillMeta(
+          b,
+          coverUrl: m.coverUrl,
+          pageCount: m.pageCount,
+          genre: m.genre,
+        );
       }
     }
-    if (mounted) setState(() => _autoTagging = false);
+    if (mounted) setState(() => _enriching = false);
+    final found = <String>[
+      if (covers > 0) '$covers cover${covers == 1 ? '' : 's'}',
+      if (genres > 0) '$genres genre${genres == 1 ? '' : 's'}',
+      if (pages > 0) '$pages page count${pages == 1 ? '' : 's'}',
+    ];
     messenger.showSnackBar(
       SnackBar(
         content: Text(
-          tagged == targets.length
-              ? 'Done — found genres for all $tagged.'
-              : 'Found genres for $tagged of ${targets.length}. '
-                    'The rest stay in Uncategorized — set them from the book page.',
+          found.isEmpty
+              ? 'The catalogs had nothing new for these — details can be '
+                    'set from each book\'s page.'
+              : 'Found ${found.join(', ')}.',
         ),
       ),
     );
@@ -550,28 +566,33 @@ class _ReadingCard extends StatelessWidget {
         : null;
     final detail = [
       if (book.genre != null) book.genre!,
-      if (progress == null && pages > 0) '$pages pages logged',
       if (quotes > 0) '$quotes quote${quotes == 1 ? '' : 's'}',
       if (notes > 0) '$notes note${notes == 1 ? '' : 's'}',
     ].join(' · ');
+    final left = timeLeft(pageCount: total, pagesLogged: pages);
+    final progressLine = progress != null
+        ? '$pages of $total · ${(progress * 100).round()}%'
+              '${left != null ? ' · $left' : ''}'
+        : (pages > 0 ? '$pages pages logged so far' : null);
 
+    // A book lying open on the nightstand: its stardust spine runs the full
+    // left edge of the card (genre colors, star pattern all its own), and
+    // the quick action says what it does in words — the timer glyph read as
+    // a status and confused more than it helped (Allysa, 2026-07-10).
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: () => showBookSheet(context, book, store),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 10, 12),
+        child: IntrinsicHeight(
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // The spine: genre theme, star pattern all this book's own.
               SizedBox(
-                width: 44,
-                height: 64,
+                width: 46,
                 child: StardustTile(
                   seedText: book.title,
                   themeText: book.genre ?? uncategorized,
-                  borderRadius: 8,
+                  borderRadius: 0,
                   child: Center(
                     child: Text(
                       book.title.isEmpty
@@ -590,75 +611,114 @@ class _ReadingCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      book.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: 'Lora',
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      book.authorLine,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        color: MPalette.inkSoft,
-                      ),
-                    ),
-                    if (detail.isNotEmpty) ...[
-                      const SizedBox(height: 5),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 12, 10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Text(
-                        detail,
+                        book.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontFamily: 'Lora',
+                          fontSize: 17.5,
+                          fontWeight: FontWeight.w600,
+                          height: 1.25,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        book.authorLine,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 13,
                           color: MPalette.inkSoft,
                         ),
                       ),
-                    ],
-                    if (progress != null) ...[
-                      const SizedBox(height: 7),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(3),
-                        child: LinearProgressIndicator(
-                          value: progress,
-                          minHeight: 5,
-                          backgroundColor: MPalette.line,
-                          color: MPalette.accent,
+                      if (progress != null) ...[
+                        const SizedBox(height: 9),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
+                          child: LinearProgressIndicator(
+                            value: progress,
+                            minHeight: 5,
+                            backgroundColor: MPalette.line,
+                            color: MPalette.accent,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '$pages of $total pages · ${(progress * 100).round()}%',
-                        style: const TextStyle(
-                          fontSize: 11.5,
-                          color: MPalette.inkSoft,
+                      ],
+                      if (progressLine != null) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          progressLine,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: MPalette.inkSoft,
+                          ),
                         ),
+                      ],
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          if (detail.isNotEmpty)
+                            Expanded(
+                              child: Text(
+                                detail,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  color: MPalette.inkSoft,
+                                ),
+                              ),
+                            )
+                          else
+                            const Spacer(),
+                          const SizedBox(width: 8),
+                          // Gold quick-log, now in words.
+                          Material(
+                            color: MPalette.gold.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(20),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(20),
+                              onTap: () =>
+                                  logSessionDialog(context, book, store),
+                              child: const Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 7,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      LucideIcons.plus,
+                                      size: 15,
+                                      color: MPalette.goldDeep,
+                                    ),
+                                    SizedBox(width: 5),
+                                    Text(
+                                      'Log pages',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: MPalette.goldDeep,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ],
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              // Gold quick-log: the one action a reading book wants.
-              Material(
-                color: MPalette.gold.withValues(alpha: 0.16),
-                shape: const CircleBorder(),
-                child: IconButton(
-                  tooltip: 'Log a session',
-                  icon: const Icon(LucideIcons.timer, color: MPalette.goldDeep),
-                  onPressed: () => logSessionDialog(context, book, store),
+                  ),
                 ),
               ),
             ],
@@ -840,7 +900,8 @@ class BookSheet extends StatelessWidget {
                             Text(
                               [
                                 if (book.pageCount != null)
-                                  '${book.pageCount} pages',
+                                  '${book.pageCount} pages'
+                                      '${timeToRead(book.pageCount) != null ? ' · ${timeToRead(book.pageCount)}' : ''}',
                                 if (quoteCount > 0)
                                   '$quoteCount quote${quoteCount == 1 ? '' : 's'} saved',
                               ].join(' · '),
@@ -913,8 +974,8 @@ class BookSheet extends StatelessWidget {
                   const SizedBox(height: 12),
                   FilledButton.icon(
                     onPressed: () => logSessionDialog(context, book, store),
-                    icon: const Icon(LucideIcons.timer, size: 18),
-                    label: const Text('Log reading session'),
+                    icon: const Icon(LucideIcons.plus, size: 18),
+                    label: const Text('Log pages read'),
                   ),
                   const SizedBox(height: 20),
                   Row(
