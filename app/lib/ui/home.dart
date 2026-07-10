@@ -7,6 +7,7 @@ import '../sync/sync_service.dart';
 import 'account_screen.dart';
 import 'library_screen.dart';
 import 'quotes_screen.dart';
+import 'sky_screen.dart';
 import 'stats_screen.dart';
 
 class HomeShell extends StatefulWidget {
@@ -25,8 +26,9 @@ class _HomeShellState extends State<HomeShell> {
   // open somewhere other than the Library.
   late int _tab = switch (Uri.base.queryParameters['tab']) {
     'quotes' => 1,
-    'stats' => 2,
-    'account' => 3,
+    'sky' => 2,
+    'stats' => 3,
+    'account' => 4,
     _ => 0,
   };
 
@@ -38,6 +40,7 @@ class _HomeShellState extends State<HomeShell> {
         children: [
           LibraryScreen(store: widget.store, catalog: widget.catalog),
           QuotesScreen(store: widget.store),
+          SkyScreen(store: widget.store),
           StatsScreen(store: widget.store),
           AccountScreen(sync: widget.sync),
         ],
@@ -53,6 +56,10 @@ class _HomeShellState extends State<HomeShell> {
           NavigationDestination(
             icon: Icon(LucideIcons.quote),
             label: 'Quotes',
+          ),
+          NavigationDestination(
+            icon: Icon(LucideIcons.star),
+            label: 'Sky',
           ),
           NavigationDestination(
             icon: Icon(LucideIcons.chartLine),

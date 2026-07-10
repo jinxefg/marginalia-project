@@ -5,7 +5,7 @@ import 'package:marginalia/main.dart';
 import 'package:marginalia/models/models.dart';
 import 'package:marginalia/store/storage.dart';
 import 'package:marginalia/store/store.dart';
-import 'package:marginalia/ui/stats_screen.dart';
+import 'package:marginalia/ui/sky_screen.dart';
 
 class _FakeCatalog implements BookCatalog {
   @override
@@ -13,11 +13,11 @@ class _FakeCatalog implements BookCatalog {
 }
 
 void main() {
-  // The sky's twinkle loop repeats forever — pumpAndSettle would never
+  // The sky's animation loop repeats forever — pumpAndSettle would never
   // settle. The still frame is the same one reduced-motion users get.
-  setUpAll(() => SkyPanel.debugDisableAnimation = true);
+  setUpAll(() => SkyScreen.debugDisableAnimation = true);
 
-  testWidgets('app boots and all four tabs render', (tester) async {
+  testWidgets('app boots and all five tabs render', (tester) async {
     final store = MarginaliaStore(InMemoryStorage());
     await store.load();
     await store.addBook(Book(id: newId(), title: 'Piranesi', authors: const ['Susanna Clarke']));
@@ -44,6 +44,12 @@ void main() {
     await tester.tap(find.text('Quotes'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Beauty of the House'), findsOneWidget);
+
+    // Sky tab — no finished books yet, so the counter reads zero.
+    await tester.tap(find.text('Sky'));
+    await tester.pumpAndSettle();
+    expect(find.text('0'), findsOneWidget);
+    expect(find.text('books read'), findsOneWidget);
 
     // Stats tab — the quote save started a streak.
     await tester.tap(find.text('Stats'));

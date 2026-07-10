@@ -95,4 +95,92 @@ void main() {
     final ids = [for (final b in allBadges()) b.id];
     expect(ids.toSet().length, ids.length);
   });
+
+  group('month badges', () {
+    test('three finishes in one calendar month earn Full Moon', () {
+      final events = [
+        _ev(ReadingEventType.finished, DateTime(2026, 7, 2), bookId: 'b1'),
+        _ev(ReadingEventType.finished, DateTime(2026, 7, 14), bookId: 'b2'),
+        _ev(ReadingEventType.finished, DateTime(2026, 7, 29), bookId: 'b3'),
+      ];
+      final earned = earnedBadges(events);
+      expect(_ids(earned), contains('full-moon'));
+      expect(_ids(earned), isNot(contains('blue-moon')));
+      // Earned at the finish that completed the month, not before.
+      final at = earned.firstWhere((e) => e.badge.id == 'full-moon').earnedAt;
+      expect(at, DateTime(2026, 7, 29));
+    });
+
+    test('finishes spread across months do not earn Full Moon', () {
+      final events = [
+        for (var m = 1; m <= 6; m++)
+          _ev(ReadingEventType.finished, DateTime(2026, m, 10), bookId: 'b$m'),
+      ];
+      expect(_ids(earnedBadges(events)), isNot(contains('full-moon')));
+    });
+
+    test('five in one month earn Blue Moon', () {
+      final events = [
+        for (var i = 1; i <= 5; i++)
+          _ev(ReadingEventType.finished, DateTime(2026, 3, i), bookId: 'b$i'),
+      ];
+      expect(_ids(earnedBadges(events)), containsAll(['full-moon', 'blue-moon']));
+    });
+
+    test('six months running earn Many Moons, even across a year boundary', () {
+      final events = [
+        _ev(ReadingEventType.finished, DateTime(2025, 10, 5), bookId: 'b1'),
+        _ev(ReadingEventType.finished, DateTime(2025, 11, 5), bookId: 'b2'),
+        _ev(ReadingEventType.finished, DateTime(2025, 12, 5), bookId: 'b3'),
+        _ev(ReadingEventType.finished, DateTime(2026, 1, 5), bookId: 'b4'),
+        _ev(ReadingEventType.finished, DateTime(2026, 2, 5), bookId: 'b5'),
+        _ev(ReadingEventType.finished, DateTime(2026, 3, 5), bookId: 'b6'),
+      ];
+      final earned = earnedBadges(events);
+      expect(_ids(earned), contains('many-moons'));
+      final at = earned.firstWhere((e) => e.badge.id == 'many-moons').earnedAt;
+      expect(at, DateTime(2026, 3, 5));
+    });
+
+    test('a gap month resets the Many Moons run', () {
+      final events = [
+        for (final m in [1, 2, 3, 5, 6, 7])
+          _ev(ReadingEventType.finished, DateTime(2026, m, 10), bookId: 'b$m'),
+      ];
+      expect(_ids(earnedBadges(events)), isNot(contains('many-moons')));
+    });
+  });
+
+  group('year badges', () {
+    test('twelve finishes in one year earn Twelve Moons only', () {
+      final events = [
+        for (var i = 0; i < 12; i++)
+          _ev(ReadingEventType.finished, DateTime(2026, 1 + i % 12, 1 + i), bookId: 'y$i'),
+      ];
+      final ids = _ids(earnedBadges(events));
+      expect(ids, contains('twelve-moons'));
+      expect(ids, isNot(contains('full-orbit')));
+      expect(ids, isNot(contains('light-year')));
+    });
+
+    test('finishes split across years do not pool', () {
+      final events = [
+        for (var i = 0; i < 6; i++)
+          _ev(ReadingEventType.finished, DateTime(2025, 1 + i, 10), bookId: 'a$i'),
+        for (var i = 0; i < 6; i++)
+          _ev(ReadingEventType.finished, DateTime(2026, 1 + i, 10), bookId: 'b$i'),
+      ];
+      expect(_ids(earnedBadges(events)), isNot(contains('twelve-moons')));
+    });
+
+    test('fifty-two in a year earn the whole yearly ladder', () {
+      final events = [
+        for (var i = 0; i < 52; i++)
+          _ev(ReadingEventType.finished,
+              DateTime(2026, 1 + (i ~/ 5), 1 + i % 28), bookId: 'w$i'),
+      ];
+      expect(_ids(earnedBadges(events)),
+          containsAll(['twelve-moons', 'full-orbit', 'light-year']));
+    });
+  });
 }

@@ -61,6 +61,56 @@ DateTime? _streakReached(List<ReadingEvent> events, int target) {
   return null;
 }
 
+/// The finish that brought a single calendar month's finish count up to
+/// [target] — months are independent; any month qualifying earns it.
+DateTime? _monthFinishesReached(List<ReadingEvent> events, int target) {
+  final counts = <int, int>{};
+  for (final e in events) {
+    if (e.type != ReadingEventType.finished) continue;
+    final key = e.at.year * 12 + (e.at.month - 1);
+    final c = (counts[key] ?? 0) + 1;
+    counts[key] = c;
+    if (c == target) return e.at;
+  }
+  return null;
+}
+
+/// The finish that brought a single calendar year's finish count up to
+/// [target].
+DateTime? _yearFinishesReached(List<ReadingEvent> events, int target) {
+  final counts = <int, int>{};
+  for (final e in events) {
+    if (e.type != ReadingEventType.finished) continue;
+    final c = (counts[e.at.year] ?? 0) + 1;
+    counts[e.at.year] = c;
+    if (c == target) return e.at;
+  }
+  return null;
+}
+
+/// The finish that first completed a run of [target] consecutive calendar
+/// months each holding at least one finish (runs may cross year boundaries).
+DateTime? _consecutiveFinishMonths(List<ReadingEvent> events, int target) {
+  // First finish per month, keyed by absolute month index.
+  final firstIn = <int, DateTime>{};
+  for (final e in events) {
+    if (e.type != ReadingEventType.finished) continue;
+    final key = e.at.year * 12 + (e.at.month - 1);
+    if (!firstIn.containsKey(key) || e.at.isBefore(firstIn[key]!)) {
+      firstIn[key] = e.at;
+    }
+  }
+  final months = firstIn.keys.toList()..sort();
+  var run = 0;
+  int? prev;
+  for (final m in months) {
+    run = (prev != null && m == prev + 1) ? run + 1 : 1;
+    prev = m;
+    if (run == target) return firstIn[m];
+  }
+  return null;
+}
+
 /// The finish that brought the distinct-genre count (of finished books, by
 /// their current genre) up to [target]. Re-genre a book and history shifts
 /// with it — genres are curation, not events.
@@ -175,7 +225,7 @@ final List<(Badge, _Rule)> _registry = [
       id: 'month-streak',
       name: 'Devoted Reader',
       description: 'Read 30 days in a row',
-      icon: LucideIcons.moon,
+      icon: LucideIcons.calendarCheck,
     ),
     (e, _) => _streakReached(e, 30),
   ),
@@ -194,6 +244,62 @@ final List<(Badge, _Rule)> _registry = [
       }
       return null;
     },
+  ),
+  // — Months — a month is a moon; these can land in ANY calendar month.
+  (
+    const Badge(
+      id: 'full-moon',
+      name: 'Full Moon',
+      description: 'Finish 3 books in a single month',
+      icon: LucideIcons.moon,
+    ),
+    (e, _) => _monthFinishesReached(e, 3),
+  ),
+  (
+    const Badge(
+      id: 'blue-moon',
+      name: 'Blue Moon',
+      description: 'Finish 5 books in a single month — a rare month indeed',
+      icon: LucideIcons.cloudMoon,
+    ),
+    (e, _) => _monthFinishesReached(e, 5),
+  ),
+  (
+    const Badge(
+      id: 'many-moons',
+      name: 'Many Moons',
+      description: 'Finish at least one book in 6 months running',
+      icon: LucideIcons.sunMoon,
+    ),
+    (e, _) => _consecutiveFinishMonths(e, 6),
+  ),
+  // — Years — one trip around the sun.
+  (
+    const Badge(
+      id: 'twelve-moons',
+      name: 'Twelve Moons',
+      description: 'Finish 12 books in one year — a book a month',
+      icon: LucideIcons.calendarDays,
+    ),
+    (e, _) => _yearFinishesReached(e, 12),
+  ),
+  (
+    const Badge(
+      id: 'full-orbit',
+      name: 'Full Orbit',
+      description: 'Finish 25 books in one year',
+      icon: LucideIcons.globe,
+    ),
+    (e, _) => _yearFinishesReached(e, 25),
+  ),
+  (
+    const Badge(
+      id: 'light-year',
+      name: 'Light-Year',
+      description: 'Finish 52 books in one year — a book a week',
+      icon: LucideIcons.zap,
+    ),
+    (e, _) => _yearFinishesReached(e, 52),
   ),
   // — Variety —
   (

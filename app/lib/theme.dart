@@ -1,24 +1,20 @@
 import 'package:flutter/material.dart';
 
-/// Marginalia palette — twilight stardust (Allysa's veto pass, 2026-07-10).
-/// Still airy-cosmic, but the page itself now carries a visible twilight
-/// tint while cards float ABOVE it in near-white — build 7's near-white
-/// page made everything wash together, which is what "we need a different
-/// shade for background" was about. Blue-leaning, never violet.
-///
-/// Build 9 dim pass ("less bright ... rough on eyes"): everything light
-/// dropped a notch — deeper page, cards off-white instead of near-white,
-/// ink softened a touch. Same twilight family, lamplight instead of noon.
+/// Marginalia palette — pale periwinkle (Allysa, 2026-07-10: "a really
+/// pale periwinkle ish color for UI"). The whole family slides from
+/// blue-grey twilight toward periwinkle — a soft blue-violet — while
+/// keeping build 9's brightness level (the dim pass stays: "less bright
+/// ... rough on eyes"). Pale in hue, gentle in luminance.
 abstract final class MPalette {
-  static const bg = Color(0xFFD6DBEB); // page background, deeper twilight
-  static const surface = Color(0xFFEDEFF7); // cards / sheets float above it
-  static const accent = Color(0xFF4C5C99); // primary actions, dusk blue
-  static const accentDeep = Color(0xFF3A4984);
+  static const bg = Color(0xFFD9DAF4); // page background, pale periwinkle
+  static const surface = Color(0xFFEFEFFB); // cards / sheets float above it
+  static const accent = Color(0xFF565EB1); // primary actions, periwinkle
+  static const accentDeep = Color(0xFF414896);
   static const gold = Color(0xFFBB9A59); // starlight — highlights, earned
   static const goldDeep = Color(0xFF97783D);
-  static const ink = Color(0xFF2C3046); // primary text, deep-space navy
-  static const inkSoft = Color(0xFF5F6480); // secondary text
-  static const line = Color(0xFFBCC3DA); // hairline borders
+  static const ink = Color(0xFF2D2F4C); // primary text, deep-space violet-navy
+  static const inkSoft = Color(0xFF5F6288); // secondary text
+  static const line = Color(0xFFC1C4E6); // hairline borders
 }
 
 ThemeData marginaliaTheme() {
@@ -26,7 +22,7 @@ ThemeData marginaliaTheme() {
     brightness: Brightness.light,
     primary: MPalette.accent,
     onPrimary: MPalette.surface,
-    primaryContainer: Color(0xFFC6CEE8),
+    primaryContainer: Color(0xFFCBCEF2),
     onPrimaryContainer: MPalette.accentDeep,
     secondary: MPalette.gold,
     onSecondary: MPalette.ink,
@@ -46,7 +42,7 @@ ThemeData marginaliaTheme() {
     scrim: Color(0x66000000),
     inverseSurface: MPalette.ink,
     onInverseSurface: MPalette.surface,
-    inversePrimary: Color(0xFFB4BFE8),
+    inversePrimary: Color(0xFFB7BBF2),
   );
 
   final base = ThemeData(useMaterial3: true, colorScheme: scheme);

@@ -1,5 +1,3 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart' hide Badge;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
@@ -7,12 +5,11 @@ import '../stats/badges.dart';
 import '../stats/stats.dart';
 import '../store/store.dart';
 import '../theme.dart';
-import 'stardust.dart';
 
-/// The old layout led with big month/year totals — a scoreboard you could
-/// feel behind on (Allysa's veto, 2026-07-10). This one leads with the sky:
-/// every finished book is a star, the sky only ever grows, and the raw
-/// numbers wait quietly at the bottom for whoever goes looking.
+/// Milestones: streak momentum, badges, and the quiet record. The sky
+/// lives on its own tab now (Allysa, 2026-07-10) — this page is what's
+/// left when the celebration moves out: still no scoreboard up top, the
+/// raw numbers wait at the bottom for whoever goes looking.
 class StatsScreen extends StatefulWidget {
   const StatsScreen({super.key, required this.store});
 
@@ -28,12 +25,11 @@ class _StatsScreenState extends State<StatsScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Your sky')),
+      appBar: AppBar(title: const Text('Milestones')),
       body: ListenableBuilder(
         listenable: widget.store,
         builder: (context, _) {
           final events = widget.store.events;
-          final stars = skyStars(events);
           final earned = earnedBadges(events, books: widget.store.books);
           final earnedIds = {for (final e in earned) e.badge.id};
           final years = activeYears(events);
@@ -43,8 +39,6 @@ class _StatsScreenState extends State<StatsScreen> {
           return ListView(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
             children: [
-              SkyPanel(stars: stars),
-              const SizedBox(height: 14),
               _MomentumLine(
                 current: currentStreak(events),
                 longest: longestStreak(events),
@@ -105,191 +99,6 @@ class _StatsScreenState extends State<StatsScreen> {
         },
       ),
     );
-  }
-}
-
-/// The night-sky hero: one star per finished book, positions seeded from
-/// the book id so the sky is the same on every device and never reshuffles.
-/// The stars breathe — a slow, seeded twinkle — but they never move:
-/// motion in place reads as starlight, motion across the sky reads as
-/// fireflies (Allysa's veto, 2026-07-10).
-class SkyPanel extends StatefulWidget {
-  const SkyPanel({super.key, required this.stars});
-
-  final List<({String bookId, DateTime at})> stars;
-
-  /// Tests set this: a repeating animation makes pumpAndSettle wait
-  /// forever. The still frame is also what reduced-motion users get.
-  static bool debugDisableAnimation = false;
-
-  @override
-  State<SkyPanel> createState() => _SkyPanelState();
-}
-
-class _SkyPanelState extends State<SkyPanel>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _twinkle = AnimationController(
-    vsync: this,
-    duration: const Duration(seconds: 7),
-  );
-
-  @override
-  void dispose() {
-    _twinkle.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final still = SkyPanel.debugDisableAnimation ||
-        (MediaQuery.maybeDisableAnimationsOf(context) ?? false);
-    if (still) {
-      _twinkle.stop();
-    } else if (!_twinkle.isAnimating) {
-      _twinkle.repeat();
-    }
-    final n = widget.stars.length;
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: SizedBox(
-        height: 190,
-        child: AnimatedBuilder(
-          animation: _twinkle,
-          builder: (context, child) => CustomPaint(
-            painter: _SkyPainter(
-              bookIds: [for (final s in widget.stars) s.bookId],
-              t: still ? 0.35 : _twinkle.value,
-            ),
-            child: child,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Align(
-              alignment: Alignment.bottomLeft,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    n == 0 ? 'Your sky' : '$n star${n == 1 ? '' : 's'}',
-                    style: const TextStyle(
-                      fontFamily: 'Lora',
-                      fontSize: 26,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.white,
-                      shadows: [Shadow(color: Color(0x66000000), blurRadius: 8)],
-                    ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    n == 0
-                        ? 'Waiting for its first star — finish a book to place it.'
-                        : 'Every book you finish adds a star. It never resets.',
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      color: Color(0xE6FFFFFF),
-                      shadows: [Shadow(color: Color(0x66000000), blurRadius: 8)],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SkyPainter extends CustomPainter {
-  const _SkyPainter({required this.bookIds, required this.t});
-
-  final List<String> bookIds;
-
-  /// Twinkle phase, 0..1 over one animation loop.
-  final double t;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    canvas.drawRect(
-      rect,
-      Paint()
-        ..shader = const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Color(0xFF1B2140), Color(0xFF3A4778)],
-        ).createShader(rect),
-    );
-
-    // A faint fixed backdrop of dust so an empty sky still looks like one.
-    final dust = _SkyRng(stardustHash('your sky'));
-    final dustPaint = Paint();
-    for (var i = 0; i < 40; i++) {
-      final p = Offset(size.width * dust.next(), size.height * dust.next());
-      dustPaint.color = Colors.white.withValues(alpha: 0.06 + 0.10 * dust.next());
-      canvas.drawCircle(p, 0.5 + 0.7 * dust.next(), dustPaint);
-    }
-
-    // One star per finished book. Deterministic per book id: her sky is
-    // hers, identically, on every device. Positions are fixed; only the
-    // light breathes. Each star gets its own phase and tempo (1–2 cycles
-    // per loop, integer so the loop seam is invisible).
-    for (var i = 0; i < bookIds.length; i++) {
-      final rng = _SkyRng(stardustHash(bookIds[i]));
-      final p = Offset(
-        size.width * (0.05 + 0.90 * rng.next()),
-        size.height * (0.06 + 0.72 * rng.next()),
-      );
-      final r = 1.5 + 1.6 * rng.next();
-      final gold = rng.next() < 0.3;
-      final phase = rng.next();
-      final cycles = 1 + (rng.next() * 2).floor(); // 1 or 2, whole = seamless
-      final tw = 0.62 +
-          0.38 * (0.5 + 0.5 * math.sin(2 * math.pi * (t * cycles + phase)));
-      final color = gold ? const Color(0xFFEDD494) : Colors.white;
-
-      // Four-point spikes make it a star, not a firefly.
-      final len = r * (2.4 + 1.4 * tw);
-      final spikes = Paint()
-        ..color = color.withValues(alpha: 0.55 + 0.45 * tw)
-        ..strokeWidth = 1.0
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(p - Offset(0, len), p + Offset(0, len), spikes);
-      canvas.drawLine(p - Offset(len, 0), p + Offset(len, 0), spikes);
-
-      final core = Paint()..color = color.withValues(alpha: 0.75 + 0.25 * tw);
-      canvas.drawCircle(p, r * (0.75 + 0.25 * tw), core);
-      // Soft halo so stars read at a glance, not as specks.
-      core.color = color.withValues(alpha: 0.10 + 0.16 * tw);
-      canvas.drawCircle(p, r * 2.8, core);
-
-      // The newest star shines brightest — longer diagonal sparkle too.
-      if (i == bookIds.length - 1) {
-        final dl = len * 0.5;
-        canvas.drawLine(
-            p - Offset(dl, dl), p + Offset(dl, dl), spikes..strokeWidth = 0.8);
-        canvas.drawLine(p - Offset(-dl, dl), p + Offset(-dl, -dl), spikes);
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(_SkyPainter old) =>
-      old.bookIds.length != bookIds.length || old.t != t;
-}
-
-/// xorshift32, same family as the stardust tiles — stable everywhere.
-class _SkyRng {
-  _SkyRng(int seed) : _s = seed == 0 ? 0x9E3779B9 : seed;
-  int _s;
-  double next() {
-    var x = _s;
-    x ^= (x << 13) & 0xFFFFFFFF;
-    x ^= x >> 17;
-    x ^= (x << 5) & 0xFFFFFFFF;
-    _s = x;
-    return x / 0xFFFFFFFF;
   }
 }
 
@@ -385,13 +194,15 @@ class _BadgeGrid extends StatelessWidget {
         final eb = earnedIds.contains(b.id) ? 0 : 1;
         return ea - eb; // earned first, registry order within each group
       });
+    // Condensed pass (Allysa, 2026-07-10): tighter gutters, smaller discs —
+    // more badges per screen without hiding any.
     return GridView.count(
       crossAxisCount: 4,
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 6,
-      childAspectRatio: 0.95,
+      mainAxisSpacing: 5,
+      crossAxisSpacing: 4,
+      childAspectRatio: 1.06,
       children: [
         for (final b in badges)
           _BadgeCell(badge: b, earned: earnedIds.contains(b.id)),
@@ -411,8 +222,8 @@ class _BadgeCell extends StatelessWidget {
     // Unlocked: warm-blue icon in a gold-ringed disc (Allysa, 2026-07-10 —
     // "a warm blue ... with maybe a gold outline"). Locked stays quiet.
     final disc = Container(
-      width: 46,
-      height: 46,
+      width: 40,
+      height: 40,
       decoration: BoxDecoration(
         shape: BoxShape.circle,
         color: earned ? MPalette.accent.withValues(alpha: 0.13) : Colors.transparent,
@@ -423,7 +234,7 @@ class _BadgeCell extends StatelessWidget {
       ),
       child: Icon(
         badge.icon,
-        size: 23,
+        size: 20,
         color: earned ? MPalette.accent : MPalette.inkSoft,
       ),
     );
@@ -461,7 +272,7 @@ class _BadgeCell extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             disc,
-            const SizedBox(height: 5),
+            const SizedBox(height: 4),
             Text(
               badge.name,
               maxLines: 2,
