@@ -17,7 +17,16 @@ Future<void> main() async {
   SyncService? sync;
   if (SyncConfig.enabled) {
     // publishableKey takes either the legacy anon JWT or a new sb_publishable_ key.
-    await Supabase.initialize(url: SyncConfig.url, publishableKey: SyncConfig.anonKey);
+    // Implicit flow, deliberately: PKCE binds an emailed sign-in link to the
+    // browser that requested it (the code verifier lives in its storage), but
+    // on a phone the mail app opens links wherever it pleases. Implicit puts
+    // the session in the link itself, so it signs in whichever browser lands.
+    await Supabase.initialize(
+      url: SyncConfig.url,
+      publishableKey: SyncConfig.anonKey,
+      authOptions:
+          const FlutterAuthClientOptions(authFlowType: AuthFlowType.implicit),
+    );
     sync = SyncService(store)..init();
   }
 

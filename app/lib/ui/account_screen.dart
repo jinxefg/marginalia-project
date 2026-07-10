@@ -221,10 +221,10 @@ class _SignedOutState extends State<_SignedOut> {
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    'No 6-digit code in the email? The Supabase Magic Link '
-                    'template needs its one-line edit (SETUP.md step 3b) — '
-                    'or sign in with a password instead. Codes are one-time '
-                    'use, so each device needs its own email.',
+                    'No 6-digit code in the email? Tapping the emailed link '
+                    'works too — it signs in whichever browser opens it. '
+                    'Codes need the template\'s one-line edit (SETUP.md step '
+                    '3b) and are one-time use. Passwords skip email entirely.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: MPalette.inkSoft, fontSize: 12, height: 1.4),
                   ),
