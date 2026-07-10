@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../config.dart';
+import '../sync/auth_errors.dart';
 import '../sync/sync_service.dart';
 import '../theme.dart';
 
@@ -47,6 +49,8 @@ class _NotConfigured extends StatelessWidget {
               textAlign: TextAlign.center,
               style: TextStyle(color: MPalette.inkSoft, height: 1.5),
             ),
+            SizedBox(height: 24),
+            _BuildStamp(),
           ],
         ),
       ),
@@ -66,16 +70,44 @@ class _SignedOut extends StatefulWidget {
 class _SignedOutState extends State<_SignedOut> {
   final _email = TextEditingController();
   final _code = TextEditingController();
+  final _password = TextEditingController();
   bool _sending = false;
   bool _linkSent = false;
   bool _verifying = false;
+  bool _usePassword = false;
+  bool _signingIn = false;
   String? _error;
 
   @override
   void dispose() {
     _email.dispose();
     _code.dispose();
+    _password.dispose();
     super.dispose();
+  }
+
+  Future<void> _signInWithPassword() async {
+    final email = _email.text.trim();
+    if (email.isEmpty || !email.contains('@')) {
+      setState(() => _error = 'That doesn’t look like an email address.');
+      return;
+    }
+    if (_password.text.isEmpty) {
+      setState(() => _error = 'Type your password first.');
+      return;
+    }
+    setState(() {
+      _signingIn = true;
+      _error = null;
+    });
+    try {
+      await widget.sync.signInWithPassword(email, _password.text);
+      // Success flips signedIn; the parent ListenableBuilder swaps the view.
+    } catch (e) {
+      if (mounted) setState(() => _error = friendlyAuthError(e));
+    } finally {
+      if (mounted) setState(() => _signingIn = false);
+    }
   }
 
   Future<void> _verifyCode() async {
@@ -116,7 +148,7 @@ class _SignedOutState extends State<_SignedOut> {
       await widget.sync.sendMagicLink(email);
       if (mounted) setState(() => _linkSent = true);
     } catch (e) {
-      if (mounted) setState(() => _error = 'Couldn’t send the link: $e');
+      if (mounted) setState(() => _error = friendlyAuthError(e));
     } finally {
       if (mounted) setState(() => _sending = false);
     }
@@ -187,6 +219,15 @@ class _SignedOutState extends State<_SignedOut> {
                     }),
                     child: const Text('Use a different email / resend'),
                   ),
+                  const SizedBox(height: 8),
+                  const Text(
+                    'No 6-digit code in the email? The Supabase Magic Link '
+                    'template needs its one-line edit (SETUP.md step 3b) — '
+                    'or sign in with a password instead. Codes are one-time '
+                    'use, so each device needs its own email.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: MPalette.inkSoft, fontSize: 12, height: 1.4),
+                  ),
                 ],
               ),
             ),
@@ -208,12 +249,45 @@ class _SignedOutState extends State<_SignedOut> {
             Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
           ],
           const SizedBox(height: 16),
-          FilledButton.icon(
-            onPressed: _sending ? null : _sendLink,
-            icon: const Icon(Icons.link),
-            label: Text(_sending ? 'Sending…' : 'Email me a sign-in code'),
-          ),
-          const SizedBox(height: 24),
+          if (_usePassword) ...[
+            TextField(
+              controller: _password,
+              obscureText: true,
+              decoration: const InputDecoration(
+                labelText: 'Password',
+                border: OutlineInputBorder(),
+              ),
+              onSubmitted: (_) => _signInWithPassword(),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _signingIn ? null : _signInWithPassword,
+              icon: const Icon(Icons.lock_outline),
+              label: Text(_signingIn ? 'Signing in…' : 'Sign in'),
+            ),
+            TextButton(
+              onPressed: () => setState(() {
+                _usePassword = false;
+                _error = null;
+              }),
+              child: const Text('Email me a sign-in code instead'),
+            ),
+          ] else ...[
+            FilledButton.icon(
+              onPressed: _sending ? null : _sendLink,
+              icon: const Icon(Icons.link),
+              label: Text(_sending ? 'Sending…' : 'Email me a sign-in code'),
+            ),
+            TextButton(
+              onPressed: () => setState(() {
+                _usePassword = true;
+                _linkSent = false;
+                _error = null;
+              }),
+              child: const Text('Sign in with a password instead'),
+            ),
+          ],
+          const SizedBox(height: 16),
           const Row(children: [
             Expanded(child: Divider()),
             Padding(
@@ -222,22 +296,66 @@ class _SignedOutState extends State<_SignedOut> {
             ),
             Expanded(child: Divider()),
           ]),
-          const SizedBox(height: 24),
+          const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: () => widget.sync.signInWithGoogle(),
             icon: const Icon(Icons.login),
             label: const Text('Continue with Google'),
           ),
         ],
+        const SizedBox(height: 24),
+        const _BuildStamp(),
       ],
     );
   }
 }
 
-class _SignedIn extends StatelessWidget {
+class _SignedIn extends StatefulWidget {
   const _SignedIn({required this.sync});
 
   final SyncService sync;
+
+  @override
+  State<_SignedIn> createState() => _SignedInState();
+}
+
+class _SignedInState extends State<_SignedIn> {
+  final _newPassword = TextEditingController();
+  bool _settingPassword = false;
+  String? _passwordError;
+
+  SyncService get sync => widget.sync;
+
+  @override
+  void dispose() {
+    _newPassword.dispose();
+    super.dispose();
+  }
+
+  Future<void> _setPassword() async {
+    if (_newPassword.text.length < 6) {
+      setState(() => _passwordError = 'Passwords need at least 6 characters.');
+      return;
+    }
+    setState(() {
+      _settingPassword = true;
+      _passwordError = null;
+    });
+    try {
+      await sync.setPassword(_newPassword.text);
+      _newPassword.clear();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Password set — sign in with it on any device, '
+              'no email needed.'),
+        ));
+      }
+    } catch (e) {
+      if (mounted) setState(() => _passwordError = friendlyAuthError(e));
+    } finally {
+      if (mounted) setState(() => _settingPassword = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -304,6 +422,55 @@ class _SignedIn extends StatelessWidget {
             ),
           ),
         ],
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Row(children: [
+                  Icon(Icons.lock_outline, color: MPalette.sage),
+                  SizedBox(width: 12),
+                  Text('Password sign-in',
+                      style: TextStyle(fontWeight: FontWeight.w600)),
+                ]),
+                const SizedBox(height: 8),
+                const Text(
+                  'Set a password once and every device signs in with '
+                  'email + password — no emailed codes, no send limits.',
+                  style: TextStyle(color: MPalette.inkSoft, height: 1.4),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _newPassword,
+                  obscureText: true,
+                  decoration: const InputDecoration(
+                    labelText: 'New password',
+                    border: OutlineInputBorder(),
+                    isDense: true,
+                  ),
+                  onSubmitted: (_) => _setPassword(),
+                ),
+                if (_passwordError != null) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    _passwordError!,
+                    style: TextStyle(color: Theme.of(context).colorScheme.error),
+                  ),
+                ],
+                const SizedBox(height: 12),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.tonal(
+                    onPressed: _settingPassword ? null : _setPassword,
+                    child: Text(_settingPassword ? 'Saving…' : 'Set password'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
         const SizedBox(height: 32),
         OutlinedButton.icon(
           onPressed: () => sync.signOut(),
@@ -316,6 +483,8 @@ class _SignedIn extends StatelessWidget {
           textAlign: TextAlign.center,
           style: TextStyle(color: MPalette.inkSoft, fontSize: 12),
         ),
+        const SizedBox(height: 24),
+        const _BuildStamp(),
       ],
     );
   }
@@ -326,5 +495,22 @@ class _SignedIn extends StatelessWidget {
     if (d.inMinutes < 60) return '${d.inMinutes}m ago';
     if (d.inHours < 24) return '${d.inHours}h ago';
     return '${d.inDays}d ago';
+  }
+}
+
+/// Which bundle is this device actually running? On a pinned iOS app the
+/// service worker can serve a stale build for a launch or two after a
+/// deploy — a visible stamp turns "did the update reach your phone?" into
+/// a ten-second question.
+class _BuildStamp extends StatelessWidget {
+  const _BuildStamp();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Text(
+      'Marginalia · $kBuildStamp',
+      textAlign: TextAlign.center,
+      style: TextStyle(color: MPalette.inkSoft, fontSize: 11),
+    );
   }
 }

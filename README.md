@@ -4,6 +4,12 @@ A quotes-first reading tracker. Track your books, keep the lines worth keeping,
 and watch streaks/stats/badges fall out of your actual reading history.
 Cream, terracotta, and sage; no clutter.
 
+**Live at https://jinxefg.github.io/marginalia/** — hosted on **GitHub Pages**
+(the `marginalia/` directory of the `jinxefg.github.io` repo), *not* Vercel;
+Vercel hosts Read Later, a different app. Deploys are `flutter build web` with
+Supabase keys injected at build time, rsynced into the pages repo. Backend is
+Supabase (auth + sync); see `supabase/SETUP.md`.
+
 ## Layout
 
 ```

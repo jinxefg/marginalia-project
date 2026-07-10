@@ -8,6 +8,11 @@ import 'package:flutter/foundation.dart';
 /// The anon key is a publishable key (row-level security does the guarding),
 /// but keeping it out of git means the repo never depends on one project.
 /// Without both defines the app runs exactly as before: local-only, no sync.
+/// Bumped on every web deploy; shown on the Account tab. A pinned iOS
+/// home-screen app can serve a stale cached bundle for a launch or two —
+/// this makes "which version is your phone actually running?" answerable.
+const String kBuildStamp = 'build 4 · 2026-07-10';
+
 abstract final class SyncConfig {
   static const url = String.fromEnvironment('SUPABASE_URL');
   static const anonKey = String.fromEnvironment('SUPABASE_ANON_KEY');

@@ -35,6 +35,31 @@ Everything below is on the Supabase **free tier** — no card needed.
      `<p>Or enter this code in the app: {{ .Token }}</p>`
    - Save. The same email then carries both the link and the code; typing
      the code in the Account tab signs that device in once, for good.
+   - Codes and links are **one-time use** and expire after an hour — each
+     device needs its own email. (Passwords below sidestep all of this.)
+
+3c. **Or skip emails entirely: set a password** (recommended). On any
+   device that's already signed in: Account tab → *Password sign-in* →
+   set a password. From then on every device signs in with email +
+   password — no emailed codes, no template edit needed, and no email
+   rate limit. Password auth is on by default in Supabase; nothing to
+   configure in the dashboard.
+
+3d. **Optional: your own email sender (lifts the rate limit).** Supabase's
+   built-in mailer allows only a **few emails per hour** — fine once
+   passwords are set, cramped while testing. To lift it (~5 min, free):
+   - https://resend.com → sign up (free tier: 3,000 emails/month) →
+     **API Keys** → create one.
+   - Resend dashboard → **Domains**: either verify a domain you own, or
+     use their onboarding address to start.
+   - Supabase Dashboard → **Authentication → Emails → SMTP Settings** →
+     Enable custom SMTP:
+     - Host: `smtp.resend.com` · Port: `465`
+     - Username: `resend` · Password: *the API key*
+     - Sender email: an address on your verified domain (or the Resend
+       onboarding one) · Sender name: `Marginalia`
+   - Save. Sign-in emails now come from your sender, sooner and without
+     the shared-pool throttle (and they stop landing in spam).
 
 4. **Send me two values** (Settings → API):
    - **Project URL** (`https://<ref>.supabase.co`)
@@ -65,8 +90,13 @@ No keys are committed to this repo; they're injected at build time.
 
 ## How sync works (for future reference)
 
-- Sign-in: magic link (email) or Google OAuth, via Supabase Auth. Sessions
-  persist in the browser; each device signs in once.
+- Sign-in: emailed 6-digit code / magic link, email + password, or Google
+  OAuth, via Supabase Auth. Sessions persist in the browser's localStorage;
+  each device signs in once. On iPhone, sign in *inside* the app you'll
+  keep using — the pinned home-screen app and Safari have separate storage,
+  so a session created by tapping a link in Safari never reaches the
+  pinned app. The Account tab shows a build stamp so you can tell whether
+  a pinned app is still serving a stale cached bundle.
 - Data: four tables (`books`, `quotes`, `notes`, `events`), each row keyed by
   `(user_id, id)` with the record JSON in `data`. RLS means a user can only
   ever see their own rows.

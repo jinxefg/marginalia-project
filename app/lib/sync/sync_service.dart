@@ -101,6 +101,19 @@ class SyncService extends ChangeNotifier {
         token: code,
       );
 
+  /// Email + password: no email round-trip at all, so it works in any
+  /// context (pinned home-screen app included) and never touches the email
+  /// sender's rate limit. The password is set once from a signed-in device.
+  Future<void> signInWithPassword(String email, String password) =>
+      _client.auth.signInWithPassword(email: email, password: password);
+
+  /// Gives the signed-in account a password (or replaces the old one) so
+  /// every future device can skip the email dance entirely.
+  Future<void> setPassword(String password) async {
+    await _client.auth.updateUser(UserAttributes(password: password));
+    notifyListeners();
+  }
+
   Future<void> signInWithGoogle() => _client.auth.signInWithOAuth(
         OAuthProvider.google,
         redirectTo: SyncConfig.redirectUrl,
