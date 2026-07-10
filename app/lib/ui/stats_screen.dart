@@ -391,7 +391,7 @@ class _BadgeGrid extends StatelessWidget {
       physics: const NeverScrollableScrollPhysics(),
       mainAxisSpacing: 10,
       crossAxisSpacing: 6,
-      childAspectRatio: 0.72,
+      childAspectRatio: 0.95,
       children: [
         for (final b in badges)
           _BadgeCell(badge: b, earned: earnedIds.contains(b.id)),
