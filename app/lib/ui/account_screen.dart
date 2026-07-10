@@ -65,14 +65,41 @@ class _SignedOut extends StatefulWidget {
 
 class _SignedOutState extends State<_SignedOut> {
   final _email = TextEditingController();
+  final _code = TextEditingController();
   bool _sending = false;
   bool _linkSent = false;
+  bool _verifying = false;
   String? _error;
 
   @override
   void dispose() {
     _email.dispose();
+    _code.dispose();
     super.dispose();
+  }
+
+  Future<void> _verifyCode() async {
+    final code = _code.text.replaceAll(RegExp(r'\D'), '');
+    if (code.length < 6) {
+      setState(() => _error = 'The code is the 6 digits from the email.');
+      return;
+    }
+    setState(() {
+      _verifying = true;
+      _error = null;
+    });
+    try {
+      await widget.sync.verifyEmailCode(_email.text.trim(), code);
+      // Success flips signedIn; the parent ListenableBuilder swaps the view.
+    } catch (_) {
+      if (mounted) {
+        setState(() =>
+            _error = 'That code didn’t work — codes expire after an hour, '
+                'and each “send” makes a fresh one. Try the newest email.');
+      }
+    } finally {
+      if (mounted) setState(() => _verifying = false);
+    }
   }
 
   Future<void> _sendLink() async {
@@ -118,15 +145,47 @@ class _SignedOutState extends State<_SignedOut> {
                   const Icon(Icons.mark_email_read_outlined, size: 40),
                   const SizedBox(height: 12),
                   Text(
-                    'Check your email — the sign-in link is on its way to '
-                    '${_email.text.trim()}. Open it on this device.',
+                    'Check your email (${_email.text.trim()}) and type the '
+                    '6-digit code here. You’ll stay signed in on this '
+                    'device from then on.',
                     textAlign: TextAlign.center,
                     style: const TextStyle(height: 1.5),
                   ),
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 16),
+                  TextField(
+                    controller: _code,
+                    keyboardType: TextInputType.number,
+                    textAlign: TextAlign.center,
+                    maxLength: 6,
+                    style: const TextStyle(fontSize: 22, letterSpacing: 8),
+                    decoration: const InputDecoration(
+                      counterText: '',
+                      hintText: '······',
+                      border: OutlineInputBorder(),
+                    ),
+                    onSubmitted: (_) => _verifyCode(),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      _error!,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  FilledButton(
+                    onPressed: _verifying ? null : _verifyCode,
+                    child: Text(_verifying ? 'Signing in…' : 'Sign in'),
+                  ),
+                  const SizedBox(height: 4),
                   TextButton(
-                    onPressed: () => setState(() => _linkSent = false),
-                    child: const Text('Use a different email'),
+                    onPressed: () => setState(() {
+                      _linkSent = false;
+                      _code.clear();
+                      _error = null;
+                    }),
+                    child: const Text('Use a different email / resend'),
                   ),
                 ],
               ),
@@ -152,7 +211,7 @@ class _SignedOutState extends State<_SignedOut> {
           FilledButton.icon(
             onPressed: _sending ? null : _sendLink,
             icon: const Icon(Icons.link),
-            label: Text(_sending ? 'Sending…' : 'Email me a sign-in link'),
+            label: Text(_sending ? 'Sending…' : 'Email me a sign-in code'),
           ),
           const SizedBox(height: 24),
           const Row(children: [

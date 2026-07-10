@@ -21,6 +21,15 @@ Everything below is on the Supabase **free tier** — no card needed.
      - Redirect URLs: add `https://jinxefg.github.io/marginalia/**`
    - Email sign-in (magic links) is on by default — nothing else to enable.
 
+3b. **Put the 6-digit code in the sign-in email** (needed for the in-app
+   code sign-in — the reliable path on a phone, where tapping the emailed
+   link opens the browser instead of the installed home-screen app):
+   - Dashboard → **Authentication → Email Templates → Magic Link**
+   - Add a line with `{{ .Token }}` to the template body, e.g.:
+     `<p>Or enter this code in the app: {{ .Token }}</p>`
+   - Save. The same email then carries both the link and the code; typing
+     the code in the Account tab signs that device in once, for good.
+
 4. **Send me two values** (Settings → API):
    - **Project URL** (`https://<ref>.supabase.co`)
    - **anon / public key** (the long `eyJ...` one — it's the *publishable*

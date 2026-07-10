@@ -85,6 +85,17 @@ class SyncService extends ChangeNotifier {
         emailRedirectTo: SyncConfig.redirectUrl,
       );
 
+  /// The same email carries a 6-digit code; verifying it signs in HERE, in
+  /// this app's own storage context. That matters on a phone: tapping the
+  /// link opens the browser, whose session the home-screen app can't see —
+  /// the code is the path that keeps the installed app signed in for good.
+  Future<void> verifyEmailCode(String email, String code) =>
+      _client.auth.verifyOTP(
+        type: OtpType.email,
+        email: email,
+        token: code,
+      );
+
   Future<void> signInWithGoogle() => _client.auth.signInWithOAuth(
         OAuthProvider.google,
         redirectTo: SyncConfig.redirectUrl,

@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../import/goodreads_csv.dart';
 import '../import/kindle_clippings.dart';
 import '../models/models.dart';
 import 'storage.dart';
@@ -220,6 +221,92 @@ class MarginaliaStore extends ChangeNotifier {
       notifyListeners();
     }
     return (quotesAdded, booksAdded);
+  }
+
+  /// Import a Goodreads library export. Books match by ISBN13 first, then
+  /// title (case-insensitive); new ones are created goodreads-sourced with
+  /// events at their original Goodreads dates, so streak history and
+  /// lifetime stats reflect when you actually read. Matched books only move
+  /// forward (to read → reading → finished) and a rating is only recorded
+  /// once per book — re-importing the same CSV is a no-op.
+  /// Returns (booksAdded, booksUpdated).
+  Future<(int, int)> importGoodreadsBooks(List<GoodreadsBook> items) async {
+    int rank(BookStatus s) => switch (s) {
+          BookStatus.wantToRead => 0,
+          BookStatus.reading => 1,
+          BookStatus.finished => 2,
+        };
+    var added = 0, updated = 0;
+
+    for (final g in items) {
+      var book = (g.isbn13 == null
+              ? null
+              : books.where((b) => b.isbn13 == g.isbn13).firstOrNull) ??
+          books
+              .where((b) => b.title.toLowerCase() == g.title.toLowerCase())
+              .firstOrNull;
+      final finishedAt = g.dateRead ?? g.dateAdded;
+      var changed = false;
+
+      if (book == null) {
+        book = Book(
+          id: newId(),
+          title: g.title,
+          authors: g.authors,
+          isbn13: g.isbn13,
+          // Open Library serves covers straight off an ISBN; ?default=false
+          // 404s on a miss so the UI falls back to its placeholder.
+          coverUrl: g.isbn13 == null
+              ? null
+              : 'https://covers.openlibrary.org/b/isbn/${g.isbn13}-M.jpg?default=false',
+          pageCount: g.pageCount,
+          source: Sources.goodreads,
+          status: g.status,
+        )..updatedAt = DateTime.now().toUtc();
+        books.add(book);
+        _record(ReadingEventType.bookAdded, bookId: book.id, at: g.dateAdded);
+        if (g.status == BookStatus.reading) {
+          _record(ReadingEventType.started, bookId: book.id, at: g.dateAdded);
+        }
+        if (g.status == BookStatus.finished) {
+          _record(ReadingEventType.finished, bookId: book.id, at: finishedAt);
+        }
+        added++;
+        changed = true;
+      } else if (rank(g.status) > rank(book.status)) {
+        book.status = g.status;
+        book.updatedAt = DateTime.now().toUtc();
+        _record(
+          g.status == BookStatus.finished
+              ? ReadingEventType.finished
+              : ReadingEventType.started,
+          bookId: book.id,
+          at: g.status == BookStatus.finished ? finishedAt : g.dateAdded,
+        );
+        updated++;
+        changed = true;
+      }
+
+      final hasRating = events.any(
+        (e) => e.type == ReadingEventType.rated && e.bookId == book!.id,
+      );
+      if (g.rating > 0 && !hasRating) {
+        _record(
+          ReadingEventType.rated,
+          bookId: book.id,
+          data: {'rating': g.rating},
+          at: finishedAt,
+        );
+        if (!changed) updated++;
+        changed = true;
+      }
+    }
+
+    if (added > 0 || updated > 0) {
+      await _persist();
+      notifyListeners();
+    }
+    return (added, updated);
   }
 
   Book? bookById(String? id) =>

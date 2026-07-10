@@ -1,6 +1,8 @@
+import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
 
 import '../catalog/catalog.dart';
+import '../import/goodreads_csv.dart';
 import '../models/models.dart';
 import '../store/store.dart';
 import '../theme.dart';
@@ -14,7 +16,16 @@ class LibraryScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Library')),
+      appBar: AppBar(
+        title: const Text('Library'),
+        actions: [
+          IconButton(
+            tooltip: 'Import Goodreads library (CSV export)',
+            icon: const Icon(Icons.upload_file_outlined),
+            onPressed: () => _importGoodreads(context),
+          ),
+        ],
+      ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => _openAddBook(context),
         icon: const Icon(Icons.add),
@@ -24,10 +35,28 @@ class LibraryScreen extends StatelessWidget {
         listenable: store,
         builder: (context, _) {
           if (store.books.isEmpty) {
-            return const _EmptyState(
-              icon: Icons.menu_book_outlined,
-              message:
-                  'No books yet.\nAdd one by search, or import your Kindle highlights from the Quotes tab.',
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(Icons.menu_book_outlined, size: 56, color: MPalette.inkSoft),
+                    const SizedBox(height: 16),
+                    const Text(
+                      'No books yet.\nAdd one by search, import your Goodreads library,\nor import Kindle highlights from the Quotes tab.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: MPalette.inkSoft, height: 1.5),
+                    ),
+                    const SizedBox(height: 16),
+                    OutlinedButton.icon(
+                      onPressed: () => _importGoodreads(context),
+                      icon: const Icon(Icons.upload_file_outlined),
+                      label: const Text('Import Goodreads CSV'),
+                    ),
+                  ],
+                ),
+              ),
             );
           }
           final books = store.books.reversed.toList();
@@ -43,6 +72,46 @@ class LibraryScreen extends StatelessWidget {
         },
       ),
     );
+  }
+
+  Future<void> _importGoodreads(BuildContext context) async {
+    const typeGroup = XTypeGroup(label: 'Goodreads export', extensions: ['csv']);
+    final file = await openFile(acceptedTypeGroups: const [typeGroup]);
+    if (file == null || !context.mounted) return;
+
+    final String raw;
+    try {
+      raw = await file.readAsString();
+    } on Exception {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Couldn't read that file.")),
+        );
+      }
+      return;
+    }
+    final items = parseGoodreadsCsv(raw);
+    if (items.isEmpty) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No books found — is that a Goodreads library export? '
+              '(goodreads.com → My Books → Import and export)',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    final (added, updated) = await store.importGoodreadsBooks(items);
+    if (context.mounted) {
+      final msg = added == 0 && updated == 0
+          ? 'Everything in that export is already in your library.'
+          : 'Imported $added book${added == 1 ? '' : 's'}'
+              '${updated > 0 ? ', updated $updated already here' : ''}.';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+    }
   }
 
   void _openAddBook(BuildContext context) {
@@ -348,34 +417,6 @@ class _AddBookSheetState extends State<AddBookSheet> {
               ),
             ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.icon, required this.message});
-
-  final IconData icon;
-  final String message;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, size: 56, color: MPalette.inkSoft),
-            const SizedBox(height: 16),
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: MPalette.inkSoft, height: 1.5),
-            ),
-          ],
         ),
       ),
     );

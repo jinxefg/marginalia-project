@@ -1,0 +1,152 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:marginalia/import/goodreads_csv.dart';
+import 'package:marginalia/models/models.dart';
+import 'package:marginalia/store/storage.dart';
+import 'package:marginalia/store/store.dart';
+
+// A realistic slice of a Goodreads export: Excel-armored ISBNs, a quoted
+// title with a comma, a multi-line review with embedded quotes, all three
+// exclusive shelves, an unrated book, and a book with no ISBN.
+const goodreadsCsv =
+    'Book Id,Title,Author,Author l-f,Additional Authors,ISBN,ISBN13,My Rating,'
+    'Average Rating,Publisher,Binding,Number of Pages,Year Published,'
+    'Original Publication Year,Date Read,Date Added,Bookshelves,'
+    'Bookshelves with positions,Exclusive Shelf,My Review,Spoiler,'
+    'Private Notes,Read Count,Owned Copies\r\n'
+    '13651,The Dispossessed,Ursula K. Le Guin,"Le Guin, Ursula K.",,'
+    '="0061054887",="9780061054884",5,4.25,Harper,Paperback,387,1994,1974,'
+    '2024/03/04,2024/02/01,favorites,favorites (#1),read,'
+    '"A masterpiece.\nAnnares is ""home"" now.",,,1,0\r\n'
+    '89717,"Slouching Towards Bethlehem: Essays, Annotated",Joan Didion,'
+    '"Didion, Joan","Jane Smith, John Doe",="",="9780374531386",0,4.21,FSG,'
+    'Paperback,238,2008,1968,,2026/06/15,,,currently-reading,,,,1,0\r\n'
+    '999,Day Zero Draft,Allysa,,,="",="",0,0,,,,,,,2026/07/01,,,to-read,,,,0,0\r\n';
+
+void main() {
+  group('parseCsv', () {
+    test('handles quoted fields, embedded commas, newlines, and "" escapes', () {
+      final rows = parseCsv('a,"b,c","d\ne","f""g"\r\nh,,i,');
+      expect(rows, [
+        ['a', 'b,c', 'd\ne', 'f"g'],
+        ['h', '', 'i', ''],
+      ]);
+    });
+
+    test('drops blank records and survives a BOM + missing trailing newline', () {
+      final rows = parseCsv('\u{FEFF}x,y\n\n\nz,w');
+      expect(rows, [
+        ['x', 'y'],
+        ['z', 'w'],
+      ]);
+    });
+  });
+
+  group('parseGoodreadsCsv', () {
+    test('maps rows: shelves, ratings, dates, ISBN armor, extra authors', () {
+      final books = parseGoodreadsCsv(goodreadsCsv);
+      expect(books.length, 3);
+
+      final disp = books[0];
+      expect(disp.title, 'The Dispossessed');
+      expect(disp.authors, ['Ursula K. Le Guin']);
+      expect(disp.isbn13, '9780061054884');
+      expect(disp.pageCount, 387);
+      expect(disp.rating, 5);
+      expect(disp.status, BookStatus.finished);
+      expect(disp.dateRead, DateTime(2024, 3, 4));
+      expect(disp.dateAdded, DateTime(2024, 2, 1));
+
+      final slouching = books[1];
+      expect(slouching.title, 'Slouching Towards Bethlehem: Essays, Annotated');
+      expect(slouching.authors, ['Joan Didion', 'Jane Smith', 'John Doe']);
+      expect(slouching.status, BookStatus.reading);
+      expect(slouching.rating, 0);
+      expect(slouching.dateRead, isNull);
+
+      final draft = books[2];
+      expect(draft.isbn13, isNull);
+      expect(draft.status, BookStatus.wantToRead);
+    });
+
+    test('returns empty for a CSV that is not a Goodreads export', () {
+      expect(parseGoodreadsCsv('name,email\nAllysa,a@b.c\n'), isEmpty);
+      expect(parseGoodreadsCsv(''), isEmpty);
+    });
+  });
+
+  group('importGoodreadsBooks', () {
+    test('creates books with events at their original Goodreads dates', () async {
+      final store = MarginaliaStore(InMemoryStorage());
+      await store.load();
+
+      final (added, updated) = await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
+      expect(added, 3);
+      expect(updated, 0);
+
+      final disp = store.books.firstWhere((b) => b.isbn13 == '9780061054884');
+      expect(disp.source, Sources.goodreads);
+      expect(disp.status, BookStatus.finished);
+      expect(disp.coverUrl, contains('covers.openlibrary.org/b/isbn/9780061054884'));
+
+      final finished = store.events
+          .firstWhere((e) => e.type == ReadingEventType.finished && e.bookId == disp.id);
+      expect(finished.at, DateTime(2024, 3, 4)); // Date Read, not import time
+
+      final rated = store.events
+          .firstWhere((e) => e.type == ReadingEventType.rated && e.bookId == disp.id);
+      expect(rated.data['rating'], 5);
+
+      final reading = store.books.firstWhere((b) => b.isbn13 == '9780374531386');
+      expect(
+        store.events.any((e) => e.type == ReadingEventType.started && e.bookId == reading.id),
+        isTrue,
+      );
+    });
+
+    test('re-importing the same export is a no-op', () async {
+      final store = MarginaliaStore(InMemoryStorage());
+      await store.load();
+      await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
+      final eventCount = store.events.length;
+
+      final (added, updated) = await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
+      expect(added, 0);
+      expect(updated, 0);
+      expect(store.events.length, eventCount);
+      expect(store.books.length, 3);
+    });
+
+    test('matches existing books by title and only upgrades their status', () async {
+      final store = MarginaliaStore(InMemoryStorage());
+      await store.load();
+      // Same title as the CSV's finished book, added manually as to-read.
+      await store.addBook(Book(id: newId(), title: 'the dispossessed'));
+
+      final (added, updated) = await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
+      expect(added, 2); // the other two rows
+      expect(updated, 1);
+
+      final book = store.books.firstWhere((b) => b.title == 'the dispossessed');
+      expect(book.status, BookStatus.finished);
+      expect(book.source, Sources.manual); // matched, not recreated
+
+      // Rating landed on the matched book, and a second import changes nothing.
+      expect(
+        store.events.any((e) => e.type == ReadingEventType.rated && e.bookId == book.id),
+        isTrue,
+      );
+      final (a2, u2) = await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
+      expect((a2, u2), (0, 0));
+    });
+
+    test('never downgrades a finished book back to the shelf', () async {
+      final store = MarginaliaStore(InMemoryStorage());
+      await store.load();
+      final book = await store.addBook(Book(id: newId(), title: 'Day Zero Draft'));
+      await store.setStatus(book, BookStatus.finished);
+
+      await store.importGoodreadsBooks(parseGoodreadsCsv(goodreadsCsv));
+      expect(book.status, BookStatus.finished); // CSV says to-read; local wins
+    });
+  });
+}
