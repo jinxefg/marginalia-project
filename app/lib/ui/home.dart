@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../catalog/catalog.dart';
 import '../store/store.dart';
@@ -20,7 +21,14 @@ class HomeShell extends StatefulWidget {
 }
 
 class _HomeShellState extends State<HomeShell> {
-  int _tab = 0;
+  // Deep-linkable start tab (`?tab=stats`) — lets a pinned PWA shortcut
+  // open somewhere other than the Library.
+  late int _tab = switch (Uri.base.queryParameters['tab']) {
+    'quotes' => 1,
+    'stats' => 2,
+    'account' => 3,
+    _ => 0,
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -39,23 +47,19 @@ class _HomeShellState extends State<HomeShell> {
         onDestinationSelected: (i) => setState(() => _tab = i),
         destinations: const [
           NavigationDestination(
-            icon: Icon(Icons.menu_book_outlined),
-            selectedIcon: Icon(Icons.menu_book),
+            icon: Icon(LucideIcons.libraryBig),
             label: 'Library',
           ),
           NavigationDestination(
-            icon: Icon(Icons.format_quote_outlined),
-            selectedIcon: Icon(Icons.format_quote),
+            icon: Icon(LucideIcons.quote),
             label: 'Quotes',
           ),
           NavigationDestination(
-            icon: Icon(Icons.insights_outlined),
-            selectedIcon: Icon(Icons.insights),
+            icon: Icon(LucideIcons.chartLine),
             label: 'Stats',
           ),
           NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
+            icon: Icon(LucideIcons.userRound),
             label: 'Account',
           ),
         ],

@@ -11,7 +11,7 @@ import 'package:flutter/foundation.dart';
 /// Bumped on every web deploy; shown on the Account tab. A pinned iOS
 /// home-screen app can serve a stale cached bundle for a launch or two —
 /// this makes "which version is your phone actually running?" answerable.
-const String kBuildStamp = 'build 6 · 2026-07-10';
+const String kBuildStamp = 'build 7 · 2026-07-10';
 
 abstract final class SyncConfig {
   static const url = String.fromEnvironment('SUPABASE_URL');

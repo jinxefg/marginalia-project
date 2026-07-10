@@ -10,7 +10,8 @@ abstract final class Sources {
   static const goodreads = 'goodreads'; // CSV import (future)
 }
 
-enum BookStatus { wantToRead, reading, finished }
+/// `dnf` = did-not-finish; its shelf is flat (never genre-grouped).
+enum BookStatus { wantToRead, reading, finished, dnf }
 
 class Book {
   Book({

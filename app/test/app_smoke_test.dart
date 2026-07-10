@@ -21,12 +21,19 @@ void main() {
     await tester.pumpWidget(MarginaliaApp(store: store, catalog: _FakeCatalog()));
     await tester.pumpAndSettle();
 
-    // Library tab — new books shelve under "To read", grouped by genre.
-    await tester.tap(find.text('To read · 1'));
-    await tester.pumpAndSettle();
-    // Coverless books typeset the title on the placeholder AND caption it.
-    expect(find.text('Piranesi'), findsNWidgets(2));
+    // Library — new books shelve under Want to Read as a genre row. The
+    // book itself is NOT on the front screen (discretion: drill in first).
+    expect(find.text('Currently Reading'), findsOneWidget);
+    expect(find.text('Want to Read'), findsOneWidget);
     expect(find.text('Uncategorized'), findsOneWidget);
+    expect(find.text('Piranesi'), findsNothing);
+
+    // Drill into the genre row → the book list.
+    await tester.tap(find.text('Uncategorized'));
+    await tester.pumpAndSettle();
+    expect(find.text('Piranesi'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
 
     // Quotes tab — quote text renders with typographic quotes around it.
     await tester.tap(find.text('Quotes'));

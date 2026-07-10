@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart' hide Badge;
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../stats/badges.dart';
 import '../stats/stats.dart';
@@ -28,7 +29,7 @@ class _StatsScreenState extends State<StatsScreen> {
           final years = activeYears(events);
           final selected = _year != null && years.contains(_year) ? _year : null;
           final stats = statsFor(events, year: selected);
-          final earned = earnedBadges(events);
+          final earned = earnedBadges(events, books: widget.store.books);
           final earnedIds = {for (final e in earned) e.badge.id};
 
           return ListView(
@@ -101,9 +102,10 @@ class _StreakHero extends StatelessWidget {
         padding: const EdgeInsets.all(20),
         child: Row(
           children: [
-            Text(
-              current > 0 ? '🔥' : '📖',
-              style: const TextStyle(fontSize: 40),
+            Icon(
+              current > 0 ? LucideIcons.flame : LucideIcons.bookOpen,
+              size: 40,
+              color: current > 0 ? MPalette.gold : MPalette.inkSoft,
             ),
             const SizedBox(width: 16),
             Column(
@@ -150,7 +152,7 @@ class _StatCard extends StatelessWidget {
                   fontFamily: 'Lora',
                   fontSize: 26,
                   fontWeight: FontWeight.w700,
-                  color: MPalette.terracottaDark,
+                  color: MPalette.accentDeep,
                 ),
               ),
               const SizedBox(height: 4),
@@ -175,12 +177,12 @@ class _BadgeTile extends StatelessWidget {
       opacity: earned ? 1 : 0.45,
       child: ListTile(
         contentPadding: EdgeInsets.zero,
-        leading: Text(badge.emoji, style: const TextStyle(fontSize: 26)),
+        leading: Icon(badge.icon, size: 26, color: earned ? MPalette.gold : MPalette.inkSoft),
         title: Text(badge.name, style: const TextStyle(fontWeight: FontWeight.w600)),
         subtitle: Text(badge.description),
         trailing: earned
-            ? const Icon(Icons.check_circle, color: MPalette.sageDeep)
-            : const Icon(Icons.lock_outline, color: MPalette.inkSoft, size: 18),
+            ? const Icon(LucideIcons.circleCheck, color: MPalette.accent)
+            : const Icon(LucideIcons.lock, color: MPalette.inkSoft, size: 18),
       ),
     );
   }

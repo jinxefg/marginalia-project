@@ -1,5 +1,6 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 import 'package:flutter/services.dart';
 
 import '../import/kindle_clippings.dart';
@@ -21,14 +22,15 @@ class QuotesScreen extends StatelessWidget {
         actions: [
           IconButton(
             tooltip: 'Import Kindle highlights (My Clippings.txt)',
-            icon: const Icon(Icons.upload_file_outlined),
+            icon: const Icon(LucideIcons.upload),
             onPressed: () => _importKindle(context),
           ),
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'fab-add-quote', // distinct from the Library FAB's tag
         onPressed: () => _addQuote(context),
-        icon: const Icon(Icons.format_quote),
+        icon: const Icon(LucideIcons.quote),
         label: const Text('Save a quote'),
       ),
       body: ListenableBuilder(
@@ -41,7 +43,7 @@ class QuotesScreen extends StatelessWidget {
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.format_quote, size: 56, color: MPalette.inkSoft),
+                    const Icon(LucideIcons.quote, size: 56, color: MPalette.inkSoft),
                     const SizedBox(height: 16),
                     const Text(
                       'Nothing in the margins yet.\nSave a quote, or import your Kindle highlights.',
@@ -51,7 +53,7 @@ class QuotesScreen extends StatelessWidget {
                     const SizedBox(height: 16),
                     OutlinedButton.icon(
                       onPressed: () => _importKindle(context),
-                      icon: const Icon(Icons.upload_file_outlined),
+                      icon: const Icon(LucideIcons.upload),
                       label: const Text('Import My Clippings.txt'),
                     ),
                   ],
@@ -151,7 +153,7 @@ class QuoteCard extends StatelessWidget {
                 IconButton(
                   tooltip: 'Copy',
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.copy_outlined, size: 18, color: MPalette.inkSoft),
+                  icon: const Icon(LucideIcons.copy, size: 18, color: MPalette.inkSoft),
                   onPressed: () {
                     final attribution =
                         quote.attribution.isEmpty ? '' : ' — ${quote.attribution}';
@@ -164,7 +166,7 @@ class QuoteCard extends StatelessWidget {
                 IconButton(
                   tooltip: 'Delete',
                   visualDensity: VisualDensity.compact,
-                  icon: const Icon(Icons.delete_outline, size: 18, color: MPalette.inkSoft),
+                  icon: const Icon(LucideIcons.trash2, size: 18, color: MPalette.inkSoft),
                   onPressed: () => store.deleteQuote(quote),
                 ),
               ],

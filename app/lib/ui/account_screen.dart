@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../config.dart';
 import '../sync/auth_errors.dart';
@@ -40,7 +41,7 @@ class _NotConfigured extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.cloud_off_outlined, size: 56, color: MPalette.inkSoft),
+            Icon(LucideIcons.cloudOff, size: 56, color: MPalette.inkSoft),
             SizedBox(height: 16),
             Text(
               'Sync is not switched on in this build.\n'
@@ -160,7 +161,7 @@ class _SignedOutState extends State<_SignedOut> {
       padding: const EdgeInsets.all(24),
       children: [
         const SizedBox(height: 8),
-        const Icon(Icons.auto_stories_outlined, size: 56, color: MPalette.terracotta),
+        const Icon(LucideIcons.bookOpenText, size: 56, color: MPalette.accent),
         const SizedBox(height: 16),
         const Text(
           'Sign in to back up your library and\nsync it across your devices.',
@@ -174,7 +175,7 @@ class _SignedOutState extends State<_SignedOut> {
               padding: const EdgeInsets.all(16),
               child: Column(
                 children: [
-                  const Icon(Icons.mark_email_read_outlined, size: 40),
+                  const Icon(LucideIcons.mailCheck, size: 40),
                   const SizedBox(height: 12),
                   Text(
                     'Check your email (${_email.text.trim()}) and type the '
@@ -262,7 +263,7 @@ class _SignedOutState extends State<_SignedOut> {
             const SizedBox(height: 16),
             FilledButton.icon(
               onPressed: _signingIn ? null : _signInWithPassword,
-              icon: const Icon(Icons.lock_outline),
+              icon: const Icon(LucideIcons.lock),
               label: Text(_signingIn ? 'Signing in…' : 'Sign in'),
             ),
             TextButton(
@@ -275,7 +276,7 @@ class _SignedOutState extends State<_SignedOut> {
           ] else ...[
             FilledButton.icon(
               onPressed: _sending ? null : _sendLink,
-              icon: const Icon(Icons.link),
+              icon: const Icon(LucideIcons.link),
               label: Text(_sending ? 'Sending…' : 'Email me a sign-in code'),
             ),
             TextButton(
@@ -299,7 +300,7 @@ class _SignedOutState extends State<_SignedOut> {
           const SizedBox(height: 16),
           OutlinedButton.icon(
             onPressed: () => widget.sync.signInWithGoogle(),
-            icon: const Icon(Icons.login),
+            icon: const Icon(LucideIcons.logIn),
             label: const Text('Continue with Google'),
           ),
         ],
@@ -365,7 +366,7 @@ class _SignedInState extends State<_SignedIn> {
       children: [
         Card(
           child: ListTile(
-            leading: const Icon(Icons.person_outline),
+            leading: const Icon(LucideIcons.userRound),
             title: Text(sync.user?.email ?? 'Signed in'),
             subtitle: const Text('Your library syncs to this account'),
           ),
@@ -381,11 +382,11 @@ class _SignedInState extends State<_SignedIn> {
                   )
                 : Icon(
                     sync.status == SyncStatus.error
-                        ? Icons.cloud_off_outlined
-                        : Icons.cloud_done_outlined,
+                        ? LucideIcons.cloudOff
+                        : LucideIcons.cloudCheck,
                     color: sync.status == SyncStatus.error
                         ? Theme.of(context).colorScheme.error
-                        : MPalette.sage,
+                        : MPalette.gold,
                   ),
             title: Text(
               syncing
@@ -411,7 +412,7 @@ class _SignedInState extends State<_SignedIn> {
           const SizedBox(height: 16),
           Card(
             child: ListTile(
-              leading: const Icon(Icons.sticky_note_2_outlined, color: MPalette.terracottaDark),
+              leading: const Icon(LucideIcons.stickyNote, color: MPalette.accentDeep),
               title: const Text('Notes aren’t syncing yet'),
               subtitle: const Text(
                 'Your book notes are safe on this device, but the backend '
@@ -430,7 +431,7 @@ class _SignedInState extends State<_SignedIn> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 const Row(children: [
-                  Icon(Icons.lock_outline, color: MPalette.sage),
+                  Icon(LucideIcons.lock, color: MPalette.gold),
                   SizedBox(width: 12),
                   Text('Password sign-in',
                       style: TextStyle(fontWeight: FontWeight.w600)),
@@ -474,7 +475,7 @@ class _SignedInState extends State<_SignedIn> {
         const SizedBox(height: 32),
         OutlinedButton.icon(
           onPressed: () => sync.signOut(),
-          icon: const Icon(Icons.logout),
+          icon: const Icon(LucideIcons.logOut),
           label: const Text('Sign out'),
         ),
         const SizedBox(height: 12),

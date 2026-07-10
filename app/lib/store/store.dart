@@ -121,7 +121,8 @@ class MarginaliaStore extends ChangeNotifier {
       case BookStatus.finished:
         _record(ReadingEventType.finished, bookId: book.id);
       case BookStatus.wantToRead:
-        break; // moving back to the shelf isn't a reading event
+      case BookStatus.dnf:
+        break; // reshelving/abandoning isn't a reading event
     }
     await _persist();
     notifyListeners();
@@ -311,6 +312,9 @@ class MarginaliaStore extends ChangeNotifier {
           BookStatus.wantToRead => 0,
           BookStatus.reading => 1,
           BookStatus.finished => 2,
+          // Goodreads has no DNF; a deliberate local DNF outranks any
+          // imported status so a re-import never un-abandons a book.
+          BookStatus.dnf => 3,
         };
     var added = 0, updated = 0, notesAdded = 0;
 
