@@ -56,6 +56,23 @@ void main() {
     expect(find.text('books read'), findsOneWidget);
   });
 
+  testWidgets('the count wears the gold: a gradient mask wraps the number',
+      (tester) async {
+    final store = await storeWithFinishes(3);
+    await tester.pumpWidget(MaterialApp(home: SkyScreen(store: store)));
+    await tester.pumpAndSettle();
+
+    // Build 14: the number is gilded by a ShaderMask pouring gold down the
+    // digits. The label underneath is NOT masked — the gold belongs to the
+    // count itself.
+    expect(find.ancestor(of: find.text('3'), matching: find.byType(ShaderMask)),
+        findsOneWidget);
+    expect(
+        find.ancestor(
+            of: find.text('books read'), matching: find.byType(ShaderMask)),
+        findsNothing);
+  });
+
   group('skyStarBasePositions', () {
     const size = Size(400, 800);
     List<String> ids(int n) => [for (var i = 0; i < n; i++) 'book-$i'];
