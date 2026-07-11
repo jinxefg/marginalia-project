@@ -1,7 +1,10 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart' hide Badge;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../stats/badges.dart';
+import '../stats/goal.dart';
 import '../stats/stats.dart';
 import '../store/store.dart';
 import '../theme.dart';
@@ -44,6 +47,8 @@ class _StatsScreenState extends State<StatsScreen> {
                 longest: longestStreak(events),
                 hasEverRead: activityDays(events).isNotEmpty,
               ),
+              const SizedBox(height: 24),
+              _GoalSection(store: widget.store),
               const SizedBox(height: 24),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -97,6 +102,288 @@ class _StatsScreenState extends State<StatsScreen> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// The yearly reading goal: a gold progress ring for the current year,
+/// or a quiet invitation to set one. The goal itself is derived from
+/// `goalSet` events (see stats/goal.dart), so it syncs like everything else.
+class _GoalSection extends StatelessWidget {
+  const _GoalSection({required this.store});
+
+  final MarginaliaStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final year = DateTime.now().year;
+    final goal = goalFor(store.events, year);
+
+    if (goal == null) {
+      return InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => _GoalSheet.show(context, store: store, year: year),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: MPalette.line),
+          ),
+          child: const Row(
+            children: [
+              Icon(LucideIcons.orbit, size: 20, color: MPalette.inkSoft),
+              SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Set a reading goal for the year — books or pages, your call.',
+                  style: TextStyle(fontSize: 13.5, color: MPalette.inkSoft),
+                ),
+              ),
+              Icon(LucideIcons.chevronRight, size: 16, color: MPalette.inkSoft),
+            ],
+          ),
+        ),
+      );
+    }
+
+    final progress = goalProgress(store.events, goal);
+    final unitLabel = goal.unit == GoalUnit.books ? 'books' : 'pages';
+    return Column(
+      children: [
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.baseline,
+          textBaseline: TextBaseline.alphabetic,
+          children: [
+            Text(
+              'The goal',
+              style: const TextStyle(
+                  fontFamily: 'Lora', fontSize: 20, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '$year',
+              style: const TextStyle(fontSize: 13, color: MPalette.inkSoft),
+            ),
+            const Spacer(),
+            TextButton(
+              onPressed: () =>
+                  _GoalSheet.show(context, store: store, year: year, existing: goal),
+              child: const Text('Edit'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        GestureDetector(
+          onTap: () =>
+              _GoalSheet.show(context, store: store, year: year, existing: goal),
+          child: CustomPaint(
+            painter: _GoalRingPainter(
+              fraction: (progress / goal.target).clamp(0.0, 1.0),
+            ),
+            child: SizedBox(
+              width: 168,
+              height: 168,
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(
+                    '$progress',
+                    style: const TextStyle(
+                      fontFamily: 'Lora',
+                      fontSize: 38,
+                      fontWeight: FontWeight.w600,
+                      color: MPalette.ink,
+                      height: 1.05,
+                    ),
+                  ),
+                  Text(
+                    'of ${goal.target} $unitLabel',
+                    style: const TextStyle(fontSize: 12.5, color: MPalette.inkSoft),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          goalStatusLine(goal, progress),
+          style: const TextStyle(fontSize: 12.5, color: MPalette.inkSoft),
+          textAlign: TextAlign.center,
+        ),
+      ],
+    );
+  }
+}
+
+/// Gold arc from twelve o'clock, a four-point star riding its leading tip.
+/// At the mark the ring closes and earns a soft glow — quiet, not confetti.
+class _GoalRingPainter extends CustomPainter {
+  const _GoalRingPainter({required this.fraction});
+
+  final double fraction; // 0..1, already clamped
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = size.center(Offset.zero);
+    final radius = size.shortestSide / 2 - 12;
+    const stroke = 9.0;
+
+    final track = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..color = MPalette.line.withValues(alpha: 0.55);
+    canvas.drawCircle(center, radius, track);
+
+    if (fraction <= 0) return;
+
+    final sweep = fraction * 2 * math.pi;
+    const startAngle = -math.pi / 2;
+    final done = fraction >= 1;
+
+    if (done) {
+      // The met ring breathes a little light.
+      final glow = Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke + 7
+        ..color = MPalette.gold.withValues(alpha: 0.35)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
+      canvas.drawCircle(center, radius, glow);
+    }
+
+    final arc = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round
+      ..color = MPalette.gold;
+    canvas.drawArc(
+      Rect.fromCircle(center: center, radius: radius),
+      startAngle,
+      sweep,
+      false,
+      arc,
+    );
+
+    // Star at the arc's leading tip (rests at twelve o'clock once met).
+    final tipAngle = done ? startAngle : startAngle + sweep;
+    final tip = center +
+        Offset(math.cos(tipAngle), math.sin(tipAngle)) * radius;
+    final star = Path();
+    const outer = 8.0, inner = 3.0;
+    for (var i = 0; i < 8; i++) {
+      final r = i.isEven ? outer : inner;
+      final a = -math.pi / 2 + i * math.pi / 4;
+      final p = tip + Offset(math.cos(a), math.sin(a)) * r;
+      i == 0 ? star.moveTo(p.dx, p.dy) : star.lineTo(p.dx, p.dy);
+    }
+    star.close();
+    canvas.drawPath(star, Paint()..color = MPalette.goldDeep);
+    canvas.drawCircle(tip, 2.2, Paint()..color = const Color(0xFFFDF6E3));
+  }
+
+  @override
+  bool shouldRepaint(_GoalRingPainter old) => old.fraction != fraction;
+}
+
+/// Set / edit / remove the goal. One sheet for all three.
+class _GoalSheet extends StatefulWidget {
+  const _GoalSheet({required this.store, required this.year, this.existing});
+
+  final MarginaliaStore store;
+  final int year;
+  final ReadingGoal? existing;
+
+  static Future<void> show(
+    BuildContext context, {
+    required MarginaliaStore store,
+    required int year,
+    ReadingGoal? existing,
+  }) {
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) =>
+          _GoalSheet(store: store, year: year, existing: existing),
+    );
+  }
+
+  @override
+  State<_GoalSheet> createState() => _GoalSheetState();
+}
+
+class _GoalSheetState extends State<_GoalSheet> {
+  late GoalUnit _unit = widget.existing?.unit ?? GoalUnit.books;
+  late final TextEditingController _target = TextEditingController(
+    text: widget.existing == null ? '' : '${widget.existing!.target}',
+  );
+
+  @override
+  void dispose() {
+    _target.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    final target = int.tryParse(_target.text.trim()) ?? 0;
+    if (target <= 0) return;
+    await widget.store.setGoal(widget.year, unit: _unit, target: target);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(
+          20, 20, 20, 20 + MediaQuery.of(context).viewInsets.bottom),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Reading goal · ${widget.year}',
+            style: const TextStyle(
+                fontFamily: 'Lora', fontSize: 20, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 16),
+          SegmentedButton<GoalUnit>(
+            segments: const [
+              ButtonSegment(value: GoalUnit.books, label: Text('Books')),
+              ButtonSegment(value: GoalUnit.pages, label: Text('Pages')),
+            ],
+            selected: {_unit},
+            onSelectionChanged: (s) => setState(() => _unit = s.first),
+          ),
+          const SizedBox(height: 14),
+          TextField(
+            controller: _target,
+            autofocus: true,
+            keyboardType: TextInputType.number,
+            decoration: InputDecoration(
+              labelText:
+                  _unit == GoalUnit.books ? 'Books this year' : 'Pages this year',
+            ),
+            onSubmitted: (_) => _save(),
+          ),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              if (widget.existing != null)
+                TextButton(
+                  onPressed: () async {
+                    await widget.store.clearGoal(widget.year);
+                    if (context.mounted) Navigator.pop(context);
+                  },
+                  child: const Text('Remove goal'),
+                ),
+              const Spacer(),
+              FilledButton(
+                onPressed: _save,
+                child: const Text('Save'),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }

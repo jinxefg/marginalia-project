@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../import/goodreads_csv.dart';
 import '../import/kindle_clippings.dart';
 import '../models/models.dart';
+import '../stats/goal.dart';
 import 'storage.dart';
 
 /// App state. Books and quotes are the working set; `events` is the
@@ -167,6 +168,23 @@ class MarginaliaStore extends ChangeNotifier {
     await _persist();
     notifyListeners();
     return true;
+  }
+
+  /// Set (or change) the yearly reading goal. Appends a `goalSet` event —
+  /// the goal is derived from the log like every other stat, and events
+  /// already sync. [target] of 0 clears the goal (see [clearGoal]).
+  Future<void> setGoal(int year, {required GoalUnit unit, required int target}) async {
+    _record(
+      ReadingEventType.goalSet,
+      data: {'year': year, 'unit': unit.name, 'target': target},
+    );
+    await _persist();
+    notifyListeners();
+  }
+
+  Future<void> clearGoal(int year) async {
+    // Unit is irrelevant at target 0; books is just a stable placeholder.
+    await setGoal(year, unit: GoalUnit.books, target: 0);
   }
 
   Future<void> logSession(Book book, int pages) async {
