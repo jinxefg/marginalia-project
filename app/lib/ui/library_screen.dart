@@ -13,8 +13,10 @@ import '../store/store.dart';
 import '../theme.dart';
 import 'stardust.dart';
 
-/// The library, playlist-style: Currently Reading up top as a rich list,
-/// then each shelf's genres as stacked stardust rows you drill into.
+/// The library: Currently Reading up top as a rich list, then each shelf's
+/// genres as a grid of small stardust squares you drill into (build 15,
+/// Allysa: squares "with the words still on the color rather than rows" —
+/// less chunky, less scrolling to find a shelf).
 /// No book covers anywhere on this screen — covers live behind a tap,
 /// on the book sheet (discretion rule).
 class LibraryScreen extends StatefulWidget {
@@ -100,12 +102,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
                 _ReadingCard(book: b, store: store),
                 const SizedBox(height: 10),
               ],
-              _ShelfGenreRows(
+              _ShelfGenreGrid(
                 store: store,
                 status: BookStatus.finished,
                 title: 'Read',
               ),
-              _ShelfGenreRows(
+              _ShelfGenreGrid(
                 store: store,
                 status: BookStatus.wantToRead,
                 title: 'Want to Read',
@@ -284,10 +286,12 @@ class _LibraryScreenState extends State<LibraryScreen> {
   }
 }
 
-/// One shelf's genre rows: section header + a stacked stardust row per
-/// genre, ordered by popularity (most books first), Uncategorized last.
-class _ShelfGenreRows extends StatelessWidget {
-  const _ShelfGenreRows({
+/// One shelf's genres: section header + a grid of small stardust squares,
+/// one per genre, ordered by popularity (most books first), Uncategorized
+/// last. A grid instead of full-width rows: the whole shelf is visible in
+/// a glance or two instead of a scroll.
+class _ShelfGenreGrid extends StatelessWidget {
+  const _ShelfGenreGrid({
     required this.store,
     required this.status,
     required this.title,
@@ -340,32 +344,44 @@ class _ShelfGenreRows extends StatelessWidget {
               style: const TextStyle(color: MPalette.inkSoft),
             ),
           ),
-        for (final s in sections) ...[
-          _GenreRow(
-            genre: s.genre,
-            count: s.books.length,
-            onTap: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => GenreBooksScreen(
-                  store: store,
-                  status: status,
-                  shelfTitle: title,
-                  genre: s.genre,
-                ),
-              ),
+        if (sections.isNotEmpty)
+          GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+              maxCrossAxisExtent: 112,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
             ),
+            itemCount: sections.length,
+            itemBuilder: (context, i) {
+              final s = sections[i];
+              return _GenreSquare(
+                genre: s.genre,
+                count: s.books.length,
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => GenreBooksScreen(
+                      store: store,
+                      status: status,
+                      shelfTitle: title,
+                      genre: s.genre,
+                    ),
+                  ),
+                ),
+              );
+            },
           ),
-          const SizedBox(height: 8),
-        ],
       ],
     );
   }
 }
 
-/// A compact playlist-style row: full-width stardust tile with the genre
-/// name laid over the art.
-class _GenreRow extends StatelessWidget {
-  const _GenreRow({
+/// A small square of the genre's stardust with the name typeset on the
+/// color — the album-cover read, several to a row.
+class _GenreSquare extends StatelessWidget {
+  const _GenreSquare({
     required this.genre,
     required this.count,
     required this.onTap,
@@ -377,54 +393,48 @@ class _GenreRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      height: 64,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: StardustTile(
-            seedText: genre,
-            dim: true,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      genre,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontFamily: 'Lora',
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
-                        shadows: [
-                          Shadow(color: Color(0x66000000), blurRadius: 6),
-                        ],
-                      ),
-                    ),
-                  ),
-                  Text(
-                    '$count',
-                    style: const TextStyle(
-                      fontSize: 13.5,
-                      color: Colors.white,
-                      shadows: [
-                        Shadow(color: Color(0x66000000), blurRadius: 6),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  const Icon(
-                    LucideIcons.chevronRight,
-                    size: 18,
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        child: StardustTile(
+          seedText: genre,
+          borderRadius: 12,
+          dim: true,
+          child: Padding(
+            padding: const EdgeInsets.all(9),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Spacer(),
+                Text(
+                  genre,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontFamily: 'Lora',
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    height: 1.15,
                     color: Colors.white,
+                    shadows: [
+                      Shadow(color: Color(0x66000000), blurRadius: 6),
+                    ],
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '$count book${count == 1 ? '' : 's'}',
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: Color(0xE6FFFFFF),
+                    shadows: [
+                      Shadow(color: Color(0x66000000), blurRadius: 6),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
         ),

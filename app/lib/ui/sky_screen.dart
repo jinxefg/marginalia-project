@@ -40,6 +40,15 @@ import 'stardust.dart';
 /// bed of cloud while the sky stays visible through it. The number itself
 /// is now gilded: a gold gradient falls down the digits and the glow
 /// around them warmed to match.
+///
+/// Build 15 (Allysa, 2026-07-11: "the clouds were a wrong call on my part,
+/// why don't we do like some galaxy type swirling that fits the aesthetic"):
+/// the cloud bed is gone. The count now sits at the heart of a small spiral
+/// galaxy — two trailing arms of seeded star-specks and a thin disc of
+/// stragglers wheeling slowly around it, warm gold at the core (the
+/// counter's own light) cooling to periwinkle at the rim. The whole pattern
+/// turns exactly once per loop, so the motion is seamless and the still
+/// frame is just the galaxy paused mid-wheel.
 class SkyScreen extends StatefulWidget {
   const SkyScreen({super.key, required this.store});
 
@@ -447,9 +456,9 @@ class _SkyBackgroundPainter extends CustomPainter {
   bool shouldRepaint(_SkyBackgroundPainter old) => false;
 }
 
-/// Everything that moves: twinkling field stars, the cloud bed under the
-/// counter, the meteor, and one star per finished book — placed with
-/// breathing room (same-genre stars gathered), drawn in tiers.
+/// Everything that moves: twinkling field stars, the spiral galaxy wheeling
+/// around the counter, the meteor, and one star per finished book — placed
+/// with breathing room (same-genre stars gathered), drawn in tiers.
 class _SkyFieldPainter extends CustomPainter {
   const _SkyFieldPainter(
       {required this.bookIds,
@@ -489,8 +498,8 @@ class _SkyFieldPainter extends CustomPainter {
     // reduced-motion still frame (t = 0.35), so a still sky never shows it.
     _meteor(canvas, size);
 
-    // The cloud bed the counter floats on — translucent, gently alive.
-    _cloudBed(canvas, size);
+    // The small galaxy the counter sits at the heart of.
+    _galaxySwirl(canvas, size);
 
     final positions = placement.resolve(bookIds, genres, size);
 
@@ -577,90 +586,96 @@ class _SkyFieldPainter extends CustomPainter {
     canvas.drawPath(path, paint);
   }
 
-  /// A soft radial glow stretched into an ellipse — the unit every cloud
-  /// puff is made of. Fades to nothing at its rim, so puffs pile into a
-  /// bank with no readable edges.
-  void _puff(Canvas canvas, Offset c, double rx, double ry, Color color,
-      double alpha) {
-    canvas.save();
-    canvas.translate(c.dx, c.dy);
-    canvas.scale(1.0, ry / rx);
-    _glow(canvas, Offset.zero, rx, color, alpha);
-    canvas.restore();
-  }
-
-  /// The little bed of cloud the counter floats on (build 14: "not wisps,
-  /// more like the counter is floating on some clouds"). A wide translucent
-  /// bank sits just below the count, smaller puffs crest along its top and
-  /// curl up its sides, and a faint gold pool under the digits catches the
-  /// gilded counter's light. Everything drifts and breathes on whole-cycle
-  /// rhythms; alphas stay low enough that the sky reads straight through —
-  /// a bed, never a wall.
-  void _cloudBed(Canvas canvas, Size size) {
+  /// The small spiral galaxy the counter sits at the heart of (build 15:
+  /// "the clouds were a wrong call... some galaxy type swirling that fits
+  /// the aesthetic"). Two trailing arms of seeded star-specks plus a thin
+  /// disc of stragglers wheel slowly around the count — one whole turn per
+  /// loop, so the rotation never shows a seam. Specks run warm gold near
+  /// the core (the gilded counter's own light) and cool to periwinkle at
+  /// the rim; everything stays inside the counter's exclusion ring's
+  /// neighborhood, faint enough that the book stars beyond still own the
+  /// sky.
+  void _galaxySwirl(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2);
     final ring = math.min(130.0, size.shortestSide * 0.30);
-    // The counter column (72px digits + label) hangs from the page center;
-    // the bank's heart sits just beneath its baseline.
-    final bed = center + Offset(0, ring * 0.55);
-    final rng = _SkyRng(stardustHash('cloud bed'));
-    const cloud = Color(0xFFB9C2EC); // moonlit cloud
-    const bright = Color(0xFFD8DEF6); // sunlit crest
-    const gold = Color(0xFFEDD494); // the counter's own light
+    final rng = _SkyRng(stardustHash('galaxy swirl'));
+    const warm = Color(0xFFEDD494); // core — the counter's gold
+    const cool = Color(0xFFAAB7F0); // rim periwinkle
+    final breath = 0.5 + 0.5 * math.sin(2 * math.pi * (t + 0.15));
 
-    // The bank breathes as one, slow and shallow.
-    final swell = 0.5 + 0.5 * math.sin(2 * math.pi * (t + 0.15));
+    // The disc's light: a warm heart behind the count falling through two
+    // cool washes. Round glows only — nothing here fights the digits.
+    _glow(canvas, center, ring * 0.62, warm, 0.075 + 0.025 * breath);
+    _glow(canvas, center, ring * 1.15, cool, 0.055);
+    _glow(canvas, center, ring * 1.75, cool, 0.034);
 
-    // Base bank: three wide, flat layers — the mattress.
-    for (var i = 0; i < 3; i++) {
-      final rx = ring * (0.85 + 0.30 * rng.next());
-      final ry = rx * (0.30 + 0.10 * rng.next());
-      final o = bed +
-          Offset((rng.next() - 0.5) * ring * 0.42,
-              (rng.next() - 0.3) * ring * 0.16);
-      final a = 2 * math.pi * (t + rng.next());
-      final drift = Offset(math.cos(a), math.sin(a) * 0.4) * ring * 0.022;
-      _puff(canvas, o + drift, rx, ry, cloud, 0.12 + 0.03 * swell);
-    }
+    // Rigid rotation, one whole turn per loop → seamless at t=1→0.
+    final turn = 2 * math.pi * t;
 
-    // One row of billows across the bank: a cloud is edges, not one blur.
-    // [row] slides the arc down and outward; front rows are smaller,
-    // lower, and catch more light.
-    void billowRow(
-        {required int count,
-        required double row,
-        required double scale,
-        required double alpha}) {
-      for (var i = 0; i < count; i++) {
-        final u = count == 1 ? 0.5 : i / (count - 1.0); // 0..1 across
-        final x = (u - 0.5) * ring * (1.9 + 0.5 * row);
-        // The crest dips at the middle (the counter's seat) and lifts at
-        // the shoulders — a cupped bed, drawn from its own geometry.
-        final lift =
-            (0.30 - 0.18 * row) + 0.30 * math.pow((u - 0.5).abs() * 2, 1.4);
-        final base = bed +
-            Offset(x + (rng.next() - 0.5) * ring * 0.12,
-                -ring * lift + (rng.next() - 0.5) * ring * 0.08);
-        final rx = ring * scale * (0.75 + 0.5 * rng.next());
-        final ry = rx * (0.60 + 0.20 * rng.next());
-        final driftPhase = rng.next();
-        final breathePhase = rng.next();
-        final breatheCycles = 1 + (rng.next() * 2).floor(); // whole → seamless
-        final a = 2 * math.pi * (t + driftPhase);
-        final p = base +
-            Offset(math.cos(a) * ring * 0.030, math.sin(a) * ring * 0.018);
-        final breath = 0.5 +
-            0.5 * math.sin(2 * math.pi * (t * breatheCycles + breathePhase));
-        final tint = rng.next() < 0.35 * (1 + row) ? bright : cloud;
-        _puff(canvas, p, rx, ry, tint, alpha * (0.75 + 0.5 * breath));
+    // What makes a spiral arm visible in a real galaxy is its diffuse
+    // light, not its individual stars — so each arm is first laid down as
+    // a ribbon of soft glows along its spine, and the specks sit on top.
+    // (First cut was specks only and the swirl vanished at phone size —
+    // the same too-timid trap as builds 13 and 14.)
+    void armHaze(double armStart) {
+      const hazeSteps = 14;
+      for (var i = 0; i < hazeSteps; i++) {
+        final u = i / (hazeSteps - 1.0);
+        final radius = ring * (0.62 + 1.02 * math.pow(u, 1.2));
+        final a = armStart - 3.4 * u + turn;
+        final p = center + Offset(math.cos(a), math.sin(a)) * radius;
+        final coreness = 1.0 - u;
+        final tint = Color.lerp(cool, warm, 0.55 * coreness)!;
+        _glow(canvas, p, ring * (0.30 - 0.10 * u),
+            tint, (0.050 - 0.026 * u) * (0.85 + 0.30 * breath));
       }
     }
 
-    billowRow(count: 7, row: 0.0, scale: 0.30, alpha: 0.085); // back crest
-    billowRow(count: 6, row: 1.0, scale: 0.24, alpha: 0.115); // lit front
+    armHaze(0);
+    armHaze(math.pi);
 
-    // The counter's gold falling on the cloud tops directly beneath it.
-    _puff(canvas, bed + Offset(0, -ring * 0.16), ring * 0.55, ring * 0.22,
-        gold, 0.075 + 0.030 * swell);
+    final paint = Paint();
+    // [armStart] < 0 means a disc speck: uniform in the annulus between and
+    // around the arms, dimmer — it keeps the swirl a galaxy, not two
+    // strings of beads.
+    void specks({required int count, required double armStart}) {
+      final arm = armStart >= 0;
+      for (var i = 0; i < count; i++) {
+        final u = arm ? i / (count - 1.0) : rng.next();
+        double gauss() => rng.next() + rng.next() + rng.next() - 1.5;
+        double theta;
+        double radius;
+        if (arm) {
+          // Radius eases outward while the angle winds just over half a
+          // turn — a loose spiral; the arm blurs wider toward its tip.
+          radius = ring * (0.62 + 1.02 * math.pow(u, 1.2)) +
+              gauss() * ring * (0.030 + 0.060 * u);
+          theta = armStart - 3.4 * u + gauss() * (0.07 + 0.11 * u);
+        } else {
+          theta = 2 * math.pi * rng.next();
+          radius = ring * (0.62 + 1.06 * rng.next());
+        }
+        final mag = rng.next() * rng.next();
+        final twPhase = rng.next();
+        final twCycles = 2 + (rng.next() * 3).floor(); // whole → seamless
+        // Gold where the disc is warm, cooling with distance from the core.
+        final coreness =
+            (1.0 - (radius / ring - 0.62) / 1.06).clamp(0.0, 1.0);
+        final tint =
+            Color.lerp(cool, warm, coreness * (0.30 + 0.45 * rng.next()))!;
+        final tw = 0.55 +
+            0.45 * (0.5 + 0.5 * math.sin(2 * math.pi * (t * twCycles + twPhase)));
+        final a = theta + turn;
+        final p = center + Offset(math.cos(a), math.sin(a)) * radius;
+        final base = arm ? 0.16 + 0.26 * (1.0 - 0.75 * u) : 0.12;
+        paint.color = tint.withValues(alpha: (base + 0.12 * mag) * tw);
+        canvas.drawCircle(p, 0.5 + 1.2 * mag, paint);
+      }
+    }
+
+    specks(count: 90, armStart: 0);
+    specks(count: 90, armStart: math.pi);
+    specks(count: 70, armStart: -1);
   }
 
   /// A single shooting star per loop, on a seeded track. Sine fade in/out.
