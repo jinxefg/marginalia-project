@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marginalia/models/models.dart';
@@ -52,5 +54,51 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('3'), findsOneWidget);
     expect(find.text('books read'), findsOneWidget);
+  });
+
+  group('skyStarBasePositions', () {
+    const size = Size(400, 800);
+    List<String> ids(int n) => [for (var i = 0; i < n; i++) 'book-$i'];
+
+    test('is deterministic', () {
+      expect(skyStarBasePositions(ids(25), size),
+          skyStarBasePositions(ids(25), size));
+    });
+
+    test('existing stars never move as the sky grows', () {
+      final before = skyStarBasePositions(ids(12), size);
+      final after = skyStarBasePositions(ids(40), size);
+      expect(after.sublist(0, 12), before);
+    });
+
+    test('every star keeps clear of the centered counter', () {
+      final center = Offset(size.width / 2, size.height / 2);
+      final exclusion = math.min(130.0, size.shortestSide * 0.30) + 14;
+      for (final p in skyStarBasePositions(ids(60), size)) {
+        expect((p - center).distance, greaterThanOrEqualTo(exclusion - 0.001));
+      }
+    });
+
+    test('stars stay inside the frame', () {
+      for (final p in skyStarBasePositions(ids(60), size)) {
+        expect(p.dx, inInclusiveRange(0, size.width));
+        expect(p.dy, inInclusiveRange(0, size.height));
+      }
+    });
+
+    test('no two stars pile on top of each other', () {
+      final placed = skyStarBasePositions(ids(40), size);
+      var minDist = double.maxFinite;
+      for (var i = 0; i < placed.length; i++) {
+        for (var j = i + 1; j < placed.length; j++) {
+          final d = (placed[i] - placed[j]).distance;
+          if (d < minDist) minDist = d;
+        }
+      }
+      // Best-candidate spacing is best-effort, not a hard guarantee — but
+      // for these fixed seeds the layout is deterministic, so this asserts
+      // the actual breathing room stays comfortably above collision range.
+      expect(minDist, greaterThan(18.0));
+    });
   });
 }
