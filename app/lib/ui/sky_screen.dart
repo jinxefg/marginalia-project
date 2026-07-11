@@ -136,31 +136,53 @@ class _SkyFieldPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final rect = Offset.zero & size;
+    // Deep space, not evening blue: near-black at the zenith falling into
+    // indigo at the horizon, so every point of light earns its contrast.
     canvas.drawRect(
       rect,
       Paint()
         ..shader = const LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF0E1228), Color(0xFF1B2140), Color(0xFF2E3A6E)],
+          colors: [Color(0xFF04060E), Color(0xFF0A0F28), Color(0xFF182048)],
+          stops: [0.0, 0.55, 1.0],
         ).createShader(rect),
     );
 
-    // Two faint nebula glows — depth, not decoration.
-    _glow(canvas, Offset(size.width * 0.22, size.height * 0.20),
-        size.shortestSide * 0.55, const Color(0xFF7A85D6), 0.10);
-    _glow(canvas, Offset(size.width * 0.80, size.height * 0.68),
-        size.shortestSide * 0.60, const Color(0xFFEDD494), 0.06);
+    // The Milky Way — a soft diagonal river of light behind everything.
+    _milkyWay(canvas, size);
 
-    // Fixed dust so an empty sky still looks like one.
+    // Faint nebula glows — depth, not decoration.
+    _glow(canvas, Offset(size.width * 0.20, size.height * 0.18),
+        size.shortestSide * 0.55, const Color(0xFF7A85D6), 0.08);
+    _glow(canvas, Offset(size.width * 0.82, size.height * 0.70),
+        size.shortestSide * 0.60, const Color(0xFFEDD494), 0.05);
+    _glow(canvas, Offset(size.width * 0.68, size.height * 0.32),
+        size.shortestSide * 0.45, const Color(0xFF5FB8C9), 0.04);
+
+    // Field stars: many faint pinpricks with a real magnitude spread —
+    // mostly dim, a few bright — in believable stellar tints. A third of
+    // them twinkle gently. Fixed seed, so an empty sky still looks like one.
     final dust = _SkyRng(stardustHash('your sky'));
     final dustPaint = Paint();
-    for (var i = 0; i < 70; i++) {
+    for (var i = 0; i < 190; i++) {
       final p = Offset(size.width * dust.next(), size.height * dust.next());
-      dustPaint.color =
-          Colors.white.withValues(alpha: 0.05 + 0.09 * dust.next());
-      canvas.drawCircle(p, 0.4 + 0.7 * dust.next(), dustPaint);
+      final mag = dust.next() * dust.next(); // squared → dim-heavy
+      final tint = _stellarTint(dust.next());
+      var alpha = 0.05 + 0.30 * mag;
+      if (dust.next() < 0.33) {
+        final phase = dust.next();
+        final cycles = 2 + (dust.next() * 3).floor(); // whole → seamless
+        alpha *= 0.70 +
+            0.30 * (0.5 + 0.5 * math.sin(2 * math.pi * (t * cycles + phase)));
+      }
+      dustPaint.color = tint.withValues(alpha: alpha);
+      canvas.drawCircle(p, 0.3 + 0.7 * mag, dustPaint);
     }
+
+    // One meteor per loop, gone in about a second. Its window sits past the
+    // reduced-motion still frame (t = 0.35), so a still sky never shows it.
+    _meteor(canvas, size);
 
     // The counter owns the middle; stars that would land under it are
     // pushed radially out to a ring so the number always reads clean.
@@ -173,13 +195,15 @@ class _SkyFieldPainter extends CustomPainter {
         size.width * (0.05 + 0.90 * rng.next()),
         size.height * (0.05 + 0.86 * rng.next()),
       );
-      final r = 1.6 + 1.8 * rng.next();
-      final gold = rng.next() < 0.3;
+      // Small-biased radius: most stars are pinpoints, a few stand out —
+      // that spread is what makes a sky read as real.
+      final r = 0.9 + 1.8 * rng.next() * rng.next();
+      final color = _stellarTint(rng.next());
       final pulsePhase = rng.next();
       final pulseCycles = 3 + (rng.next() * 3).floor(); // 3..5, whole = seamless
       final driftPhase = rng.next();
-      final rx = 3.0 + 5.0 * rng.next();
-      final ry = 2.0 + 4.0 * rng.next();
+      final rx = 2.0 + 3.5 * rng.next();
+      final ry = 1.5 + 3.0 * rng.next();
       final clockwise = rng.next() < 0.5 ? 1.0 : -1.0;
 
       final fromCenter = base - center;
@@ -196,34 +220,140 @@ class _SkyFieldPainter extends CustomPainter {
       final a = 2 * math.pi * (t + driftPhase);
       final p = base +
           Offset(rx * math.cos(a * clockwise), ry * math.sin(a * clockwise));
-      final tw = 0.60 +
-          0.40 *
+      final tw = 0.62 +
+          0.38 *
               (0.5 +
                   0.5 * math.sin(2 * math.pi * (t * pulseCycles + pulsePhase)));
-      final color = gold ? const Color(0xFFEDD494) : Colors.white;
+      final newest = i == bookIds.length - 1;
+      final scale = newest ? 1.5 : 1.0;
 
-      // Four-point spikes: a refined star, not a speck or a firefly.
-      final len = r * (2.4 + 1.5 * tw);
-      final spikes = Paint()
-        ..color = color.withValues(alpha: 0.50 + 0.50 * tw)
-        ..strokeWidth = 1.0
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(p - Offset(0, len), p + Offset(0, len), spikes);
-      canvas.drawLine(p - Offset(len, 0), p + Offset(len, 0), spikes);
+      // Soft bloom first, so the sharp geometry sits on top of the glow.
+      _glow(canvas, p, r * 6.0 * scale, color, (0.08 + 0.13 * tw) * scale);
 
-      final core = Paint()..color = color.withValues(alpha: 0.70 + 0.30 * tw);
-      canvas.drawCircle(p, r * (0.72 + 0.28 * tw), core);
-      core.color = color.withValues(alpha: 0.08 + 0.16 * tw);
-      canvas.drawCircle(p, r * 3.0, core);
+      // Diffraction spikes as tapered needles — points, not rounded bars.
+      final len = r * (3.4 + 1.9 * tw) * scale;
+      final halfW = math.max(0.45, r * 0.34) * scale;
+      final spikePaint = Paint()
+        ..color = color.withValues(alpha: 0.55 + 0.45 * tw);
+      _needle(canvas, p, len, halfW, 0, spikePaint);
+      _needle(canvas, p, len, halfW, math.pi / 2, spikePaint);
 
-      // The newest star shines brightest — diagonal sparkle too.
-      if (i == bookIds.length - 1) {
-        final dl = len * 0.55;
-        canvas.drawLine(p - Offset(dl, dl), p + Offset(dl, dl),
-            spikes..strokeWidth = 0.8);
-        canvas.drawLine(p - Offset(-dl, dl), p + Offset(-dl, -dl), spikes);
+      // Brighter stars (and always the newest) get the diagonal sparkle.
+      if (newest || r > 2.0) {
+        final dPaint = Paint()
+          ..color = color.withValues(alpha: (0.30 + 0.35 * tw));
+        _needle(canvas, p, len * 0.48, halfW * 0.7, math.pi / 4, dPaint);
+        _needle(canvas, p, len * 0.48, halfW * 0.7, 3 * math.pi / 4, dPaint);
       }
+
+      final core = Paint()..color = color.withValues(alpha: 0.85 + 0.15 * tw);
+      canvas.drawCircle(p, r * (0.55 + 0.25 * tw) * scale, core);
+      // A white-hot pinpoint at the very middle sells the "real star" look.
+      core.color = Colors.white.withValues(alpha: 0.65 + 0.35 * tw);
+      canvas.drawCircle(p, r * 0.28 * scale, core);
     }
+  }
+
+  /// Believable stellar temperatures: blue-white, white, warm white, gold.
+  Color _stellarTint(double roll) {
+    if (roll < 0.25) return const Color(0xFFBFD3FF);
+    if (roll < 0.62) return Colors.white;
+    if (roll < 0.82) return const Color(0xFFFFF1DC);
+    return const Color(0xFFEDD494);
+  }
+
+  /// A spike as a long thin diamond — tapers to a sharp point at both ends.
+  void _needle(Canvas canvas, Offset p, double len, double halfW, double angle,
+      Paint paint) {
+    final ca = math.cos(angle);
+    final sa = math.sin(angle);
+    Offset at(double x, double y) =>
+        Offset(p.dx + x * ca - y * sa, p.dy + x * sa + y * ca);
+    final path = Path()
+      ..moveTo(at(0, -len).dx, at(0, -len).dy)
+      ..lineTo(at(halfW, 0).dx, at(halfW, 0).dy)
+      ..lineTo(at(0, len).dx, at(0, len).dy)
+      ..lineTo(at(-halfW, 0).dx, at(-halfW, 0).dy)
+      ..close();
+    canvas.drawPath(path, paint);
+  }
+
+  /// A broad, faint band of light across the sky: two nested soft-edged
+  /// ribbons plus its own dense micro-dust, all in band-local coordinates.
+  void _milkyWay(Canvas canvas, Size size) {
+    final c = Offset(size.width / 2, size.height / 2);
+    final len = (size.width + size.height) * 1.2;
+    canvas.save();
+    canvas.translate(c.dx, c.dy);
+    canvas.rotate(-0.55);
+
+    void ribbon(double halfH, double alpha) {
+      final band = Rect.fromCenter(
+          center: Offset.zero, width: len, height: halfH * 2);
+      canvas.drawRect(
+        band,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              const Color(0x00C9D4FF),
+              const Color(0xFFC9D4FF).withValues(alpha: alpha),
+              const Color(0x00C9D4FF),
+            ],
+          ).createShader(band),
+      );
+    }
+
+    ribbon(size.shortestSide * 0.26, 0.055);
+    ribbon(size.shortestSide * 0.11, 0.045);
+
+    // Dust concentrated along the river — the grain that makes it read as
+    // countless unresolved stars rather than a painted stripe.
+    final rng = _SkyRng(stardustHash('milky way'));
+    final paint = Paint();
+    final sigma = size.shortestSide * 0.10;
+    for (var i = 0; i < 130; i++) {
+      final x = (rng.next() - 0.5) * len;
+      // Sum of three uniforms ≈ gaussian across the band.
+      final y = (rng.next() + rng.next() + rng.next() - 1.5) * sigma * 2;
+      final mag = rng.next() * rng.next();
+      paint.color = _stellarTint(rng.next())
+          .withValues(alpha: 0.04 + 0.22 * mag);
+      canvas.drawCircle(Offset(x, y), 0.3 + 0.6 * mag, paint);
+    }
+    canvas.restore();
+  }
+
+  /// A single shooting star per loop, on a seeded track. Sine fade in/out.
+  void _meteor(Canvas canvas, Size size) {
+    final rng = _SkyRng(stardustHash('meteor'));
+    final start = Offset(
+      size.width * (0.10 + 0.45 * rng.next()),
+      size.height * (0.08 + 0.20 * rng.next()),
+    );
+    final windowStart = 0.52 + 0.30 * rng.next();
+    const windowLen = 0.045;
+    final mt = (t - windowStart) / windowLen;
+    if (mt <= 0 || mt >= 1) return;
+
+    final travel = Offset(size.width * 0.26, size.height * 0.18);
+    final head = start + travel * mt;
+    final tail = head - travel * 0.16;
+    final fade = math.sin(math.pi * mt);
+    canvas.drawLine(
+      tail,
+      head,
+      Paint()
+        ..strokeWidth = 1.2
+        ..strokeCap = StrokeCap.round
+        ..shader = LinearGradient(
+          colors: [
+            Colors.white.withValues(alpha: 0),
+            Colors.white.withValues(alpha: 0.55 * fade),
+          ],
+        ).createShader(Rect.fromPoints(tail, head)),
+    );
   }
 
   void _glow(Canvas canvas, Offset c, double radius, Color color, double alpha) {
