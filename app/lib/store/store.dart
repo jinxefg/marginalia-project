@@ -64,6 +64,11 @@ class MarginaliaStore extends ChangeNotifier {
         debugPrint('marginalia: failed to load store: $e');
       }
     }
+    // Repair any finished books that never got a finished event, then write
+    // the fix back so the star and the count stick.
+    if (_backfillFinishedStars()) {
+      await _persist();
+    }
     _loaded = true;
     notifyListeners();
   }
@@ -460,4 +465,81 @@ class MarginaliaStore extends ChangeNotifier {
 
   Book? bookById(String? id) =>
       id == null ? null : books.where((b) => b.id == id).firstOrNull;
+
+  /// This book's rating (1..5), or 0 if unrated — latest `rated` event wins.
+  /// Derived from the log, like every other stat.
+  int ratingOf(String bookId) {
+    var rating = 0;
+    DateTime? at;
+    for (final e in events) {
+      if (e.type != ReadingEventType.rated || e.bookId != bookId) continue;
+      if (at == null || !e.at.isBefore(at)) {
+        at = e.at;
+        rating = (e.data['rating'] as num?)?.toInt() ?? rating;
+      }
+    }
+    return rating;
+  }
+
+  /// When this book was most recently finished, or null if it never was —
+  /// the sort key for "recently read". Latest `finished` event wins.
+  DateTime? finishedAtOf(String bookId) {
+    DateTime? at;
+    for (final e in events) {
+      if (e.type != ReadingEventType.finished || e.bookId != bookId) continue;
+      if (at == null || e.at.isAfter(at)) at = e.at;
+    }
+    return at;
+  }
+
+  /// When this book was added, or null — the sort key for "date added".
+  DateTime? addedAtOf(String bookId) {
+    for (final e in events) {
+      if (e.type == ReadingEventType.bookAdded && e.bookId == bookId) {
+        return e.at;
+      }
+    }
+    return null;
+  }
+
+  /// Self-heal for the sky counter. Every finished book is meant to be a
+  /// star, but a book can reach `finished` status with no `finished` event
+  /// behind it — an early Goodreads import that predated finish-events, or a
+  /// book whose finished *status* arrived via sync (books are last-write-win)
+  /// on a device that never received the event. Those books show on the Read
+  /// shelf yet never light the sky, so the count reads far below the shelf
+  /// (Allysa, 2026-07-12: counter 130 vs Read shelf 492). Give each a
+  /// finished event with a deterministic id, dated at the book's add date
+  /// (the best proxy we keep) so the star appears and the counter matches the
+  /// shelf. The id is derived from the book so two devices backfilling the
+  /// same book converge to one event when they sync (events union by id) —
+  /// no phantom reread. Returns true if anything was backfilled.
+  bool _backfillFinishedStars() {
+    final finished = <String>{
+      for (final e in events)
+        if (e.type == ReadingEventType.finished && e.bookId != null)
+          e.bookId!,
+    };
+    final addedAt = <String, DateTime>{
+      for (final e in events)
+        if (e.type == ReadingEventType.bookAdded && e.bookId != null)
+          e.bookId!: e.at,
+    };
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    var added = 0;
+    for (final b in books) {
+      if (b.status != BookStatus.finished || finished.contains(b.id)) continue;
+      final at = addedAt[b.id] ??
+          (b.updatedAt.isAfter(epoch) ? b.updatedAt : DateTime.now());
+      events.add(ReadingEvent(
+        id: 'finished-backfill-${b.id}',
+        at: at,
+        type: ReadingEventType.finished,
+        bookId: b.id,
+      ));
+      added++;
+    }
+    if (added > 0) events.sort((a, b) => a.at.compareTo(b.at));
+    return added > 0;
+  }
 }

@@ -79,6 +79,7 @@ class _SignedOutState extends State<_SignedOut> {
   bool _verifying = false;
   bool _usePassword = false;
   bool _signingIn = false;
+  bool _showPassword = false;
   String? _error;
 
   @override
@@ -255,10 +256,14 @@ class _SignedOutState extends State<_SignedOut> {
           if (_usePassword) ...[
             TextField(
               controller: _password,
-              obscureText: true,
-              decoration: const InputDecoration(
+              obscureText: !_showPassword,
+              decoration: InputDecoration(
                 labelText: 'Password',
-                border: OutlineInputBorder(),
+                border: const OutlineInputBorder(),
+                suffixIcon: _RevealButton(
+                  shown: _showPassword,
+                  onTap: () => setState(() => _showPassword = !_showPassword),
+                ),
               ),
               onSubmitted: (_) => _signInWithPassword(),
             ),
@@ -325,6 +330,7 @@ class _SignedIn extends StatefulWidget {
 class _SignedInState extends State<_SignedIn> {
   final _newPassword = TextEditingController();
   bool _settingPassword = false;
+  bool _showNewPassword = false;
   // The form stays tucked away until asked for — a permanently open
   // "set a password" box after you've already set one reads as "did it
   // not work?" (Allysa, 2026-07-10).
@@ -491,12 +497,17 @@ class _SignedInState extends State<_SignedIn> {
                       const SizedBox(height: 12),
                       TextField(
                         controller: _newPassword,
-                        obscureText: true,
+                        obscureText: !_showNewPassword,
                         autofocus: true,
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'New password',
-                          border: OutlineInputBorder(),
+                          border: const OutlineInputBorder(),
                           isDense: true,
+                          suffixIcon: _RevealButton(
+                            shown: _showNewPassword,
+                            onTap: () => setState(
+                                () => _showNewPassword = !_showNewPassword),
+                          ),
                         ),
                         onSubmitted: (_) => _setPassword(),
                       ),
@@ -581,6 +592,27 @@ class _SignedInState extends State<_SignedIn> {
     if (d.inMinutes < 60) return '${d.inMinutes}m ago';
     if (d.inHours < 24) return '${d.inHours}h ago';
     return '${d.inDays}d ago';
+  }
+}
+
+/// The eye toggle that reveals what you're typing into a password field.
+/// Every sign-in surface we build carries one (Allysa, 2026-07-12: "there is
+/// no option to view the password you're typing in. Every sign in system we
+/// build should have that").
+class _RevealButton extends StatelessWidget {
+  const _RevealButton({required this.shown, required this.onTap});
+
+  final bool shown;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return IconButton(
+      icon: Icon(shown ? LucideIcons.eyeOff : LucideIcons.eye, size: 20),
+      color: MPalette.inkSoft,
+      tooltip: shown ? 'Hide password' : 'Show password',
+      onPressed: onTap,
+    );
   }
 }
 

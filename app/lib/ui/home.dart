@@ -40,7 +40,13 @@ class _HomeShellState extends State<HomeShell> {
         children: [
           LibraryScreen(store: widget.store, catalog: widget.catalog),
           QuotesScreen(store: widget.store),
-          SkyScreen(store: widget.store),
+          // The sky animates forever, and an IndexedStack keeps hidden
+          // children alive — without this the loop ticks at 60fps behind
+          // every other tab (build 17; part of "lags some").
+          TickerMode(
+            enabled: _tab == 2,
+            child: SkyScreen(store: widget.store),
+          ),
           StatsScreen(store: widget.store),
           AccountScreen(sync: widget.sync),
         ],

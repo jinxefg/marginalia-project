@@ -6,6 +6,7 @@ import '../catalog/catalog.dart';
 import '../catalog/enrich.dart';
 import '../catalog/genres.dart';
 import '../import/goodreads_csv.dart';
+import '../library/shelf_browse.dart';
 import '../library/shelves.dart';
 import '../models/models.dart';
 import '../stats/reading_time.dart';
@@ -40,6 +41,15 @@ class _LibraryScreenState extends State<LibraryScreen> {
       appBar: AppBar(
         title: const Text('Library'),
         actions: [
+          IconButton(
+            tooltip: 'Search, filter & sort a shelf',
+            icon: const Icon(LucideIcons.search),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ShelfBrowseScreen(store: store),
+              ),
+            ),
+          ),
           ListenableBuilder(
             listenable: store,
             builder: (context, _) {
@@ -331,6 +341,22 @@ class _ShelfGenreGrid extends StatelessWidget {
                   '$total',
                   style: const TextStyle(fontSize: 13, color: MPalette.inkSoft),
                 ),
+              const Spacer(),
+              if (total > 0)
+                IconButton(
+                  tooltip: 'Search & sort $title',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(LucideIcons.listFilter, size: 18,
+                      color: MPalette.inkSoft),
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ShelfBrowseScreen(
+                        store: store,
+                        initialStatus: status,
+                      ),
+                    ),
+                  ),
+                ),
             ],
           ),
         ),
@@ -508,6 +534,228 @@ class GenreBooksScreen extends StatelessWidget {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Search, filter, and sort within one shelf (Allysa, 2026-07-12). One
+/// screen: pick a shelf, type to search title/author, filter to a genre, and
+/// order by title, author, rating, when you read it, or when you added it —
+/// the tools that make a 492-book Read shelf actually browsable.
+class ShelfBrowseScreen extends StatefulWidget {
+  const ShelfBrowseScreen({super.key, required this.store, this.initialStatus});
+
+  final MarginaliaStore store;
+  final BookStatus? initialStatus;
+
+  @override
+  State<ShelfBrowseScreen> createState() => _ShelfBrowseScreenState();
+}
+
+class _ShelfBrowseScreenState extends State<ShelfBrowseScreen> {
+  final _search = TextEditingController();
+  late BookStatus _status = widget.initialStatus ?? BookStatus.finished;
+  String _query = '';
+  String? _genre; // null = all genres
+  ShelfSort _sort = ShelfSort.titleAsc;
+
+  MarginaliaStore get store => widget.store;
+
+  static const _shelfLabels = {
+    BookStatus.reading: 'Reading',
+    BookStatus.finished: 'Read',
+    BookStatus.wantToRead: 'Want to Read',
+    BookStatus.dnf: 'Did Not Finish',
+  };
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  void _selectShelf(BookStatus status) {
+    setState(() {
+      _status = status;
+      _genre = null; // genres differ per shelf; a stale filter would hide all
+      // Read defaults to "recently read"; other shelves have no read date.
+      if (_sort == ShelfSort.dateReadDesc && status != BookStatus.finished) {
+        _sort = ShelfSort.titleAsc;
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Browse', style: TextStyle(fontSize: 22))),
+      body: ListenableBuilder(
+        listenable: store,
+        builder: (context, _) {
+          final shelfBooks =
+              store.books.where((b) => b.status == _status).toList();
+          final genres = shelfGenres(shelfBooks);
+          // A filter pointing at a genre this shelf no longer has → clear it.
+          final activeGenre =
+              (_genre != null && genres.contains(_genre)) ? _genre : null;
+          final entries = [
+            for (final b in shelfBooks)
+              BrowseEntry(
+                b,
+                rating: store.ratingOf(b.id),
+                finishedAt: store.finishedAtOf(b.id),
+                addedAt: store.addedAtOf(b.id),
+              ),
+          ];
+          final results = browseShelf(
+            entries,
+            query: _query,
+            genre: activeGenre,
+            sort: _sort,
+          );
+
+          return Column(
+            children: [
+              _shelfSelector(),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+                child: TextField(
+                  controller: _search,
+                  onChanged: (v) => setState(() => _query = v),
+                  decoration: InputDecoration(
+                    hintText: 'Search title or author',
+                    prefixIcon: const Icon(LucideIcons.search, size: 18),
+                    suffixIcon: _query.isEmpty
+                        ? null
+                        : IconButton(
+                            icon: const Icon(LucideIcons.x, size: 18),
+                            onPressed: () {
+                              _search.clear();
+                              setState(() => _query = '');
+                            },
+                          ),
+                    isDense: true,
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                child: Row(
+                  children: [
+                    Expanded(child: _sortDropdown()),
+                    const SizedBox(width: 12),
+                    Expanded(child: _genreDropdown(genres, activeGenre)),
+                  ],
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    '${results.length} book${results.length == 1 ? '' : 's'}',
+                    style: const TextStyle(fontSize: 12, color: MPalette.inkSoft),
+                  ),
+                ),
+              ),
+              const Divider(height: 1),
+              Expanded(
+                child: results.isEmpty
+                    ? Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(32),
+                          child: Text(
+                            shelfBooks.isEmpty
+                                ? 'Nothing on this shelf yet.'
+                                : 'No books match — try a different search or filter.',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: MPalette.inkSoft),
+                          ),
+                        ),
+                      )
+                    : ListView.builder(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+                        itemCount: results.length,
+                        itemBuilder: (context, i) =>
+                            _BookRow(book: results[i], store: store),
+                      ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _shelfSelector() {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Row(
+        children: [
+          for (final entry in _shelfLabels.entries) ...[
+            ChoiceChip(
+              label: Text(entry.value),
+              selected: _status == entry.key,
+              onSelected: (_) => _selectShelf(entry.key),
+            ),
+            const SizedBox(width: 8),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _sortDropdown() {
+    // Read-date sort is only offered on the Read shelf — nowhere else has one.
+    final options = [
+      for (final s in ShelfSort.values)
+        if (s != ShelfSort.dateReadDesc || _status == BookStatus.finished) s,
+    ];
+    return InputDecorator(
+      decoration: const InputDecoration(
+        labelText: 'Sort',
+        isDense: true,
+        border: OutlineInputBorder(),
+        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<ShelfSort>(
+          value: _sort,
+          isExpanded: true,
+          isDense: true,
+          onChanged: (v) => setState(() => _sort = v ?? _sort),
+          items: [
+            for (final s in options)
+              DropdownMenuItem(value: s, child: Text(s.label)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _genreDropdown(List<String> genres, String? activeGenre) {
+    return InputDecorator(
+      decoration: const InputDecoration(
+        labelText: 'Genre',
+        isDense: true,
+        border: OutlineInputBorder(),
+        contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      ),
+      child: DropdownButtonHideUnderline(
+        child: DropdownButton<String?>(
+          value: activeGenre,
+          isExpanded: true,
+          isDense: true,
+          onChanged: (v) => setState(() => _genre = v),
+          items: [
+            const DropdownMenuItem(value: null, child: Text('All genres')),
+            for (final g in genres)
+              DropdownMenuItem(value: g, child: Text(g, overflow: TextOverflow.ellipsis)),
+          ],
+        ),
       ),
     );
   }

@@ -152,4 +152,57 @@ void main() {
       hasLength(1),
     );
   });
+
+  group('finished-star backfill', () {
+    // A stored document where a finished book never got its finished event
+    // (the early-import / synced-status case). One properly-evented finished
+    // book and one to-read book are alongside, to prove they're left alone.
+    const doc = '''
+{"version":1,
+ "books":[
+   {"id":"orphan","title":"Orphaned Finish","authors":["A"],"source":"goodreads","status":"finished","updatedAt":"2022-05-01T00:00:00.000Z"},
+   {"id":"proper","title":"Has Event","authors":["B"],"source":"manual","status":"finished","updatedAt":"2023-01-01T00:00:00.000Z"},
+   {"id":"pending","title":"Still To Read","authors":["C"],"source":"manual","status":"wantToRead","updatedAt":"2023-01-01T00:00:00.000Z"}
+ ],
+ "events":[
+   {"id":"e1","at":"2022-04-01T00:00:00.000Z","type":"bookAdded","bookId":"orphan"},
+   {"id":"e2","at":"2023-01-01T00:00:00.000Z","type":"finished","bookId":"proper"}
+ ]}''';
+
+    test('backfills a finished event for the orphaned book, leaves others',
+        () async {
+      final storage = InMemoryStorage();
+      await storage.write(doc);
+      final store = MarginaliaStore(storage);
+      await store.load();
+
+      final finished = store.events
+          .where((e) => e.type == ReadingEventType.finished)
+          .map((e) => e.bookId)
+          .toSet();
+      // Both finished books are now stars; the to-read book is not.
+      expect(finished, {'orphan', 'proper'});
+
+      final backfilled = store.events.firstWhere((e) => e.bookId == 'orphan' &&
+          e.type == ReadingEventType.finished);
+      // Deterministic id (so two devices converge) and dated at the add event.
+      expect(backfilled.id, 'finished-backfill-orphan');
+      expect(backfilled.at, DateTime.parse('2022-04-01T00:00:00.000Z'));
+    });
+
+    test('is idempotent — reloading does not add a second event', () async {
+      final storage = InMemoryStorage();
+      await storage.write(doc);
+
+      await MarginaliaStore(storage).load(); // first load persists the backfill
+      final reloaded = MarginaliaStore(storage);
+      await reloaded.load(); // reads the persisted doc, must not re-add
+
+      expect(
+        reloaded.events.where((e) =>
+            e.type == ReadingEventType.finished && e.bookId == 'orphan'),
+        hasLength(1),
+      );
+    });
+  });
 }

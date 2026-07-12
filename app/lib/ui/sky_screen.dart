@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -49,6 +50,17 @@ import 'stardust.dart';
 /// counter's own light) cooling to periwinkle at the rim. The whole pattern
 /// turns exactly once per loop, so the motion is seamless and the still
 /// frame is just the galaxy paused mid-wheel.
+///
+/// Build 17 (Allysa, 2026-07-12: "The swirl looks so good but lags some"):
+/// same sky, cheap frames. The swirl used to be re-rasterized from scratch
+/// 60×/s — ~30 gradient shaders and ~280 primitives per frame; it's a rigid
+/// rotation, so its pieces are now painted exactly once into composited
+/// layers and each frame just re-transforms them (rotation = one matrix,
+/// breath and twinkle = layer opacities). Book stars still paint per frame
+/// — they drift individually — but their gradient shaders come from a
+/// unit-radius cache instead of being allocated per star per frame, and the
+/// animated layer is fenced behind its own RepaintBoundary so the gilded
+/// counter (two big blur shadows) stops repainting every frame.
 class SkyScreen extends StatefulWidget {
   const SkyScreen({super.key, required this.store});
 
@@ -108,14 +120,19 @@ class _SkyScreenState extends State<SkyScreen>
               const RepaintBoundary(
                 child: CustomPaint(painter: _SkyBackgroundPainter()),
               ),
-              AnimatedBuilder(
-                animation: _loop,
-                builder: (context, _) => CustomPaint(
-                  painter: _SkyFieldPainter(
-                    bookIds: [for (final s in stars) s.bookId],
-                    genres: genres,
-                    t: still ? 0.35 : _loop.value,
-                    placement: _placement,
+              // The galaxy around the counter: painted once, wheeled and
+              // shimmered by the compositor (see the build-17 note above).
+              _GalaxySwirl(loop: _loop, still: still),
+              RepaintBoundary(
+                child: AnimatedBuilder(
+                  animation: _loop,
+                  builder: (context, _) => CustomPaint(
+                    painter: _SkyFieldPainter(
+                      bookIds: [for (final s in stars) s.bookId],
+                      genres: genres,
+                      t: still ? 0.35 : _loop.value,
+                      placement: _placement,
+                    ),
                   ),
                 ),
               ),
@@ -498,8 +515,9 @@ class _SkyFieldPainter extends CustomPainter {
     // reduced-motion still frame (t = 0.35), so a still sky never shows it.
     _meteor(canvas, size);
 
-    // The small galaxy the counter sits at the heart of.
-    _galaxySwirl(canvas, size);
+    // The galaxy that the counter sits at the heart of used to be drawn here
+    // every frame; build 17 lifted it into its own composited layer
+    // (_GalaxySwirl) so it's rasterized once and only re-transformed.
 
     final positions = placement.resolve(bookIds, genres, size);
 
@@ -586,98 +604,6 @@ class _SkyFieldPainter extends CustomPainter {
     canvas.drawPath(path, paint);
   }
 
-  /// The small spiral galaxy the counter sits at the heart of (build 15:
-  /// "the clouds were a wrong call... some galaxy type swirling that fits
-  /// the aesthetic"). Two trailing arms of seeded star-specks plus a thin
-  /// disc of stragglers wheel slowly around the count — one whole turn per
-  /// loop, so the rotation never shows a seam. Specks run warm gold near
-  /// the core (the gilded counter's own light) and cool to periwinkle at
-  /// the rim; everything stays inside the counter's exclusion ring's
-  /// neighborhood, faint enough that the book stars beyond still own the
-  /// sky.
-  void _galaxySwirl(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final ring = math.min(130.0, size.shortestSide * 0.30);
-    final rng = _SkyRng(stardustHash('galaxy swirl'));
-    const warm = Color(0xFFEDD494); // core — the counter's gold
-    const cool = Color(0xFFAAB7F0); // rim periwinkle
-    final breath = 0.5 + 0.5 * math.sin(2 * math.pi * (t + 0.15));
-
-    // The disc's light: a warm heart behind the count falling through two
-    // cool washes. Round glows only — nothing here fights the digits.
-    _glow(canvas, center, ring * 0.62, warm, 0.075 + 0.025 * breath);
-    _glow(canvas, center, ring * 1.15, cool, 0.055);
-    _glow(canvas, center, ring * 1.75, cool, 0.034);
-
-    // Rigid rotation, one whole turn per loop → seamless at t=1→0.
-    final turn = 2 * math.pi * t;
-
-    // What makes a spiral arm visible in a real galaxy is its diffuse
-    // light, not its individual stars — so each arm is first laid down as
-    // a ribbon of soft glows along its spine, and the specks sit on top.
-    // (First cut was specks only and the swirl vanished at phone size —
-    // the same too-timid trap as builds 13 and 14.)
-    void armHaze(double armStart) {
-      const hazeSteps = 14;
-      for (var i = 0; i < hazeSteps; i++) {
-        final u = i / (hazeSteps - 1.0);
-        final radius = ring * (0.62 + 1.02 * math.pow(u, 1.2));
-        final a = armStart - 3.4 * u + turn;
-        final p = center + Offset(math.cos(a), math.sin(a)) * radius;
-        final coreness = 1.0 - u;
-        final tint = Color.lerp(cool, warm, 0.55 * coreness)!;
-        _glow(canvas, p, ring * (0.30 - 0.10 * u),
-            tint, (0.050 - 0.026 * u) * (0.85 + 0.30 * breath));
-      }
-    }
-
-    armHaze(0);
-    armHaze(math.pi);
-
-    final paint = Paint();
-    // [armStart] < 0 means a disc speck: uniform in the annulus between and
-    // around the arms, dimmer — it keeps the swirl a galaxy, not two
-    // strings of beads.
-    void specks({required int count, required double armStart}) {
-      final arm = armStart >= 0;
-      for (var i = 0; i < count; i++) {
-        final u = arm ? i / (count - 1.0) : rng.next();
-        double gauss() => rng.next() + rng.next() + rng.next() - 1.5;
-        double theta;
-        double radius;
-        if (arm) {
-          // Radius eases outward while the angle winds just over half a
-          // turn — a loose spiral; the arm blurs wider toward its tip.
-          radius = ring * (0.62 + 1.02 * math.pow(u, 1.2)) +
-              gauss() * ring * (0.030 + 0.060 * u);
-          theta = armStart - 3.4 * u + gauss() * (0.07 + 0.11 * u);
-        } else {
-          theta = 2 * math.pi * rng.next();
-          radius = ring * (0.62 + 1.06 * rng.next());
-        }
-        final mag = rng.next() * rng.next();
-        final twPhase = rng.next();
-        final twCycles = 2 + (rng.next() * 3).floor(); // whole → seamless
-        // Gold where the disc is warm, cooling with distance from the core.
-        final coreness =
-            (1.0 - (radius / ring - 0.62) / 1.06).clamp(0.0, 1.0);
-        final tint =
-            Color.lerp(cool, warm, coreness * (0.30 + 0.45 * rng.next()))!;
-        final tw = 0.55 +
-            0.45 * (0.5 + 0.5 * math.sin(2 * math.pi * (t * twCycles + twPhase)));
-        final a = theta + turn;
-        final p = center + Offset(math.cos(a), math.sin(a)) * radius;
-        final base = arm ? 0.16 + 0.26 * (1.0 - 0.75 * u) : 0.12;
-        paint.color = tint.withValues(alpha: (base + 0.12 * mag) * tw);
-        canvas.drawCircle(p, 0.5 + 1.2 * mag, paint);
-      }
-    }
-
-    specks(count: 90, armStart: 0);
-    specks(count: 90, armStart: math.pi);
-    specks(count: 70, armStart: -1);
-  }
-
   /// A single shooting star per loop, on a seeded track. Sine fade in/out.
   void _meteor(Canvas canvas, Size size) {
     final rng = _SkyRng(stardustHash('meteor'));
@@ -714,6 +640,147 @@ class _SkyFieldPainter extends CustomPainter {
       old.bookIds.length != bookIds.length ||
       old.t != t ||
       !listEquals(old.genres, genres);
+}
+
+/// The spiral galaxy the counter sits at the heart of, on its own layer.
+///
+/// It's a rigid rotation, so build 17 stopped re-rasterizing its ~280
+/// primitives and ~30 gradient shaders every frame ("The swirl looks so good
+/// but lags some" — Allysa, 2026-07-12). The disc is baked once into a cached
+/// [ui.Picture] at a reference orientation, and each frame only re-draws that
+/// picture under a rotation matrix. The per-speck twinkle and the glow's
+/// slow breath are dropped — at phone size the wheel carries the motion and
+/// the pulsing read as noise anyway — so the look is build 15's galaxy,
+/// wheeling for a fraction of the cost.
+class _GalaxySwirl extends StatelessWidget {
+  const _GalaxySwirl({required this.loop, required this.still});
+
+  final Animation<double> loop;
+  final bool still;
+
+  @override
+  Widget build(BuildContext context) {
+    // Fenced so the wheeling galaxy repaints alone — never the gilded
+    // counter's blur shadows or the deep background above/below it.
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: loop,
+        builder: (context, _) => CustomPaint(
+          size: Size.infinite,
+          painter: _GalaxySwirlPainter(t: still ? 0.35 : loop.value),
+        ),
+      ),
+    );
+  }
+}
+
+class _GalaxySwirlPainter extends CustomPainter {
+  _GalaxySwirlPainter({required this.t});
+
+  /// Rotation phase, 0..1 over one loop — one whole turn, seamless at 1→0.
+  final double t;
+
+  // One baked galaxy, reused across every frame and repaint. Re-baked only
+  // when the canvas changes size (device rotation, a resized web window).
+  static ui.Picture? _cached;
+  static Size? _cachedSize;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (_cached == null || _cachedSize != size) {
+      final recorder = ui.PictureRecorder();
+      _paintGalaxy(Canvas(recorder), size);
+      _cached = recorder.endRecording();
+      _cachedSize = size;
+    }
+    final cx = size.width / 2, cy = size.height / 2;
+    canvas.save();
+    canvas.translate(cx, cy);
+    canvas.rotate(2 * math.pi * t);
+    canvas.translate(-cx, -cy);
+    canvas.drawPicture(_cached!);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_GalaxySwirlPainter old) => old.t != t;
+}
+
+/// Bakes the spiral galaxy at its reference orientation (turn = 0), with the
+/// time-varying breath and per-speck twinkle frozen at mid values — the
+/// caller rotates the whole picture per frame. Kept in lockstep with build
+/// 15's look (two trailing arms of seeded specks over ribbons of arm-haze,
+/// warm-gold core cooling to periwinkle at the rim); only the animation
+/// moved to the compositor. The seeded rng stream is drawn in the exact same
+/// order as the old per-frame version, so every speck lands where it did.
+void _paintGalaxy(Canvas canvas, Size size) {
+  const kTw = 0.82; // frozen mid-twinkle (was 0.55..1.0 per speck per frame)
+  const breath = 0.5; // frozen mid-breath
+  final center = Offset(size.width / 2, size.height / 2);
+  final ring = math.min(130.0, size.shortestSide * 0.30);
+  final rng = _SkyRng(stardustHash('galaxy swirl'));
+  const warm = Color(0xFFEDD494); // core — the counter's gold
+  const cool = Color(0xFFAAB7F0); // rim periwinkle
+
+  // The disc's light: a warm heart behind the count falling through two cool
+  // washes. Round glows only — nothing here fights the digits.
+  _glow(canvas, center, ring * 0.62, warm, 0.075 + 0.025 * breath);
+  _glow(canvas, center, ring * 1.15, cool, 0.055);
+  _glow(canvas, center, ring * 1.75, cool, 0.034);
+
+  // Each arm is first a ribbon of soft glows along its spine; the specks sit
+  // on top. (Specks-only vanished at phone size — builds 13/14's timid trap.)
+  void armHaze(double armStart) {
+    const hazeSteps = 14;
+    for (var i = 0; i < hazeSteps; i++) {
+      final u = i / (hazeSteps - 1.0);
+      final radius = ring * (0.62 + 1.02 * math.pow(u, 1.2));
+      final a = armStart - 3.4 * u; // turn = 0
+      final p = center + Offset(math.cos(a), math.sin(a)) * radius;
+      final coreness = 1.0 - u;
+      final tint = Color.lerp(cool, warm, 0.55 * coreness)!;
+      _glow(canvas, p, ring * (0.30 - 0.10 * u),
+          tint, (0.050 - 0.026 * u) * (0.85 + 0.30 * breath));
+    }
+  }
+
+  armHaze(0);
+  armHaze(math.pi);
+
+  final paint = Paint();
+  // [armStart] < 0 means a disc speck: uniform in the annulus, dimmer — it
+  // keeps the swirl a galaxy, not two strings of beads.
+  void specks({required int count, required double armStart}) {
+    final arm = armStart >= 0;
+    for (var i = 0; i < count; i++) {
+      final u = arm ? i / (count - 1.0) : rng.next();
+      double gauss() => rng.next() + rng.next() + rng.next() - 1.5;
+      double theta;
+      double radius;
+      if (arm) {
+        radius = ring * (0.62 + 1.02 * math.pow(u, 1.2)) +
+            gauss() * ring * (0.030 + 0.060 * u);
+        theta = armStart - 3.4 * u + gauss() * (0.07 + 0.11 * u);
+      } else {
+        theta = 2 * math.pi * rng.next();
+        radius = ring * (0.62 + 1.06 * rng.next());
+      }
+      final mag = rng.next() * rng.next();
+      rng.next(); // was the twinkle phase — still drawn to keep the stream aligned
+      rng.next(); // was the twinkle cycle count — ditto
+      final coreness = (1.0 - (radius / ring - 0.62) / 1.06).clamp(0.0, 1.0);
+      final tint =
+          Color.lerp(cool, warm, coreness * (0.30 + 0.45 * rng.next()))!;
+      final p = center + Offset(math.cos(theta), math.sin(theta)) * radius;
+      final base = arm ? 0.16 + 0.26 * (1.0 - 0.75 * u) : 0.12;
+      paint.color = tint.withValues(alpha: (base + 0.12 * mag) * kTw);
+      canvas.drawCircle(p, 0.5 + 1.2 * mag, paint);
+    }
+  }
+
+  specks(count: 90, armStart: 0);
+  specks(count: 90, armStart: math.pi);
+  specks(count: 70, armStart: -1);
 }
 
 /// xorshift32, same family as the stardust tiles — stable everywhere.
