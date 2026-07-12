@@ -35,7 +35,7 @@ const List<String> kGenres = [
 /// subject ("science fiction") beats a weak one in the first ("fiction").
 const List<(String, List<String>)> _rules = [
   ('Graphic Novels', ['graphic novel', 'comics', 'manga']),
-  ('Science Fiction', ['science fiction', 'sci-fi', 'dystopia', 'time travel']),
+  ('Science Fiction', ['science fiction', 'sci-fi', 'sci fi', 'scifi', 'dystopia', 'time travel']),
   ('Romance', ['romance', 'love stories']),
   ('Fantasy', ['fantasy', 'magic', 'fairy tales', 'mythology', 'dragons']),
   ('Mystery', ['mystery', 'detective', 'crime fiction', 'whodunit']),
@@ -53,8 +53,10 @@ const List<(String, List<String>)> _rules = [
   ('Business', ['business', 'economics', 'finance', 'management', 'entrepreneur']),
   ('Science & Nature', ['science', 'nature', 'physics', 'biology', 'astronomy', 'technology', 'mathematics']),
   ('History', ['history']),
+  // Nonfiction sits above the generic Fiction rule so "non-fiction" isn't
+  // swallowed by the 'fiction' substring.
+  ('Nonfiction', ['nonfiction', 'non-fiction', 'non fiction', 'essays', 'philosophy', 'psychology', 'religion', 'travel', 'cooking', 'health', 'true story', 'reference']),
   ('Fiction', ['fiction', 'literature', 'novel', 'stories']),
-  ('Nonfiction', ['nonfiction', 'non-fiction', 'essays', 'philosophy', 'psychology', 'religion', 'travel', 'cooking', 'health', 'true story', 'reference']),
 ];
 
 /// Best canonical genre for a set of raw subject strings, or null when
@@ -71,3 +73,14 @@ String? genreFromSubjects(Iterable<String> subjects) {
   }
   return null;
 }
+
+/// Best canonical genre from a reader's own shelf names ("sci-fi",
+/// "historical-fiction", "favorites"). A Goodreads shelf is the reader's OWN
+/// categorization, so it's a strong genre signal — much better than guessing
+/// from a catalog API. Organizational shelves ("favorites", "owned", "tbr",
+/// the read-status shelves) simply match nothing and yield null. Separators
+/// (`-` `_` `/`) become spaces so "young-adult" reads as "young adult" before
+/// the same rules that classify catalog subjects.
+String? genreFromShelves(Iterable<String> shelves) => genreFromSubjects(
+      [for (final s in shelves) s.replaceAll(RegExp(r'[-_/]+'), ' ')],
+    );

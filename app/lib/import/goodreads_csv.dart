@@ -23,12 +23,18 @@ class GoodreadsBook {
     this.dateAdded,
     this.review,
     this.privateNotes,
+    this.shelves = const [],
   });
 
   final String title;
   final List<String> authors;
   final String? isbn13;
   final int? pageCount;
+
+  /// The reader's custom shelves from the `Bookshelves` column (the exclusive
+  /// read-status shelf is stripped). These are her own tags — the library
+  /// mines them for a genre on import. See genreFromShelves.
+  final List<String> shelves;
 
   /// 1..5; 0 = unrated.
   final int rating;
@@ -164,7 +170,19 @@ List<GoodreadsBook> parseGoodreadsCsv(String raw) {
     // to hold 13 digits (some exports do) — covers key off ISBN13.
     final isbn13 = _cleanIsbn(cell(row, 'isbn13')) ?? _cleanIsbn(cell(row, 'isbn'));
 
+    // Custom shelves are the reader's own tags. Drop the exclusive read-status
+    // shelves — those are status, not genre — and keep the rest for genre
+    // inference on import.
+    const statusShelves = {'read', 'currently-reading', 'to-read'};
+    final shelves = <String>[
+      ...?cell(row, 'bookshelves')
+          ?.split(',')
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty && !statusShelves.contains(s.toLowerCase())),
+    ];
+
     out.add(GoodreadsBook(
+      shelves: shelves,
       title: title,
       authors: authors,
       isbn13: (isbn13 != null && isbn13.length == 13) ? isbn13 : null,

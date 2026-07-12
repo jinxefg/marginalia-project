@@ -274,4 +274,49 @@ void main() {
     expect(after.notesSkipped, false);
     expect(remote.notes.length, 1);
   });
+
+  test('finished book synced without its event is healed and pushed', () async {
+    // A peer (e.g. a device on a pre-heal build) pushed a finished book but
+    // never had a finished event to push. The counter would read below the
+    // Read shelf until this device heals it — and the heal must propagate so
+    // every device converges, not just the one that ran it.
+    final remote = FakeRemote();
+    final orphan = Book(
+      id: 'b1',
+      title: 'Orphaned Finish',
+      status: BookStatus.finished,
+    )..updatedAt = DateTime.utc(2022, 5, 1);
+    remote.books['b1'] = RemoteRow(
+      id: 'b1',
+      data: orphan.toJson(),
+      updatedAt: orphan.updatedAt,
+    );
+    remote.events['e1'] = RemoteRow(
+      id: 'e1',
+      data: ReadingEvent(
+        id: 'e1',
+        at: DateTime.utc(2022, 4, 1),
+        type: ReadingEventType.bookAdded,
+        bookId: 'b1',
+      ).toJson(),
+      updatedAt: DateTime.utc(2022, 4, 1),
+    );
+
+    final b = await freshStore();
+    await SyncEngine(b, remote).sync();
+
+    // Local: exactly one finished event, deterministic id, dated at the add.
+    final finished = b.events
+        .where((e) => e.type == ReadingEventType.finished && e.bookId == 'b1');
+    expect(finished, hasLength(1));
+    expect(finished.single.id, 'finished-backfill-b1');
+    // Remote got the healed event too, so the peer converges on next sync.
+    expect(remote.events.containsKey('finished-backfill-b1'), true);
+
+    // And it's idempotent: a second round adds nothing and writes nothing.
+    final before = remote.writes;
+    final again = await SyncEngine(b, remote).sync();
+    expect(again.changedAnything, false);
+    expect(remote.writes, before);
+  });
 }

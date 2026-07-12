@@ -83,6 +83,12 @@ class SyncEngine {
         if (!remoteBookIds.contains(b.id)) _bookRow(b),
     ]);
 
+    // A finished book may have arrived from a peer without its finished event
+    // ever existing (a device on a pre-heal build). Heal now, before the event
+    // union below — the new events (deterministic ids, so this converges) fall
+    // straight into the push so every device's counter catches up.
+    final healed = store.reconcileFinishedStars();
+
     // --- Quotes and notes: identical LWW + tombstone semantics.
     final (pushQuotes, quotesPulled) = _mergeDeletable<Quote>(
       remoteRows: remoteQuotes,
@@ -139,7 +145,7 @@ class SyncEngine {
     if (pushNotes.isNotEmpty) await remote.upsertNotes(pushNotes);
     if (pushEvents.isNotEmpty) await remote.insertEvents(pushEvents);
 
-    if (pulled > 0) await store.persistAfterSync();
+    if (pulled > 0 || healed) await store.persistAfterSync();
 
     return SyncReport(
       pushed: pushBooks.length + pushQuotes.length + pushNotes.length + pushEvents.length,

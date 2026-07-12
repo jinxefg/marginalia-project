@@ -53,6 +53,27 @@ void main() {
     });
   });
 
+  group('genreFromShelves', () {
+    test('maps hyphenated Goodreads shelf names', () {
+      expect(genreFromShelves(['science-fiction']), 'Science Fiction');
+      expect(genreFromShelves(['sci-fi']), 'Science Fiction');
+      expect(genreFromShelves(['historical-fiction']), 'Historical Fiction');
+      expect(genreFromShelves(['young-adult']), 'Young Adult');
+      expect(genreFromShelves(['graphic-novels']), 'Graphic Novels');
+      expect(genreFromShelves(['non-fiction']), 'Nonfiction');
+      expect(genreFromShelves(['self-help']), 'Self-Help');
+    });
+
+    test('a genre shelf wins over organizational ones', () {
+      expect(genreFromShelves(['favorites', 'owned', 'fantasy']), 'Fantasy');
+    });
+
+    test('organizational-only shelves stay uncategorized', () {
+      expect(genreFromShelves(['favorites', 'owned', 'tbr', '2024-reads']), null);
+      expect(genreFromShelves([]), null);
+    });
+  });
+
   group('Book.genre', () {
     test('round-trips through json and defaults null', () {
       final b = Book(id: 'b1', title: 'Piranesi', genre: 'Fantasy');

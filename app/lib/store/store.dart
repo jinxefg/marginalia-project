@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../catalog/genres.dart';
 import '../import/goodreads_csv.dart';
 import '../import/kindle_clippings.dart';
 import '../models/models.dart';
@@ -66,7 +67,7 @@ class MarginaliaStore extends ChangeNotifier {
     }
     // Repair any finished books that never got a finished event, then write
     // the fix back so the star and the count stick.
-    if (_backfillFinishedStars()) {
+    if (reconcileFinishedStars()) {
       await _persist();
     }
     _loaded = true;
@@ -378,6 +379,10 @@ class MarginaliaStore extends ChangeNotifier {
               .where((b) => b.title.toLowerCase() == g.title.toLowerCase())
               .firstOrNull;
       final finishedAt = g.dateRead ?? g.dateAdded;
+      // Her own Goodreads shelves ("fantasy", "sci-fi", …) are the genre — far
+      // better than a catalog guess, and it works offline for the whole
+      // library at once. Only ever fills a blank; a genre she set stays hers.
+      final shelfGenre = genreFromShelves(g.shelves);
       var changed = false;
 
       if (book == null) {
@@ -394,6 +399,7 @@ class MarginaliaStore extends ChangeNotifier {
           pageCount: g.pageCount,
           source: Sources.goodreads,
           status: g.status,
+          genre: shelfGenre,
         )..updatedAt = DateTime.now().toUtc();
         books.add(book);
         _record(ReadingEventType.bookAdded, bookId: book.id, at: g.dateAdded);
@@ -416,6 +422,15 @@ class MarginaliaStore extends ChangeNotifier {
           at: g.status == BookStatus.finished ? finishedAt : g.dateAdded,
         );
         updated++;
+        changed = true;
+      }
+
+      // Backfill genre onto an already-imported book that never got one — this
+      // is how a re-import finally categorizes the library she synced blank.
+      if (book.genre == null && shelfGenre != null) {
+        book.genre = shelfGenre;
+        book.updatedAt = DateTime.now().toUtc();
+        if (!changed) updated++;
         changed = true;
       }
 
@@ -514,7 +529,14 @@ class MarginaliaStore extends ChangeNotifier {
   /// shelf. The id is derived from the book so two devices backfilling the
   /// same book converge to one event when they sync (events union by id) —
   /// no phantom reread. Returns true if anything was backfilled.
-  bool _backfillFinishedStars() {
+  ///
+  /// Runs at load AND after every sync merge: a finished book can arrive from
+  /// a peer (book status is last-write-win) without its finished event ever
+  /// existing — a device on a pre-heal build, say. That book would drop the
+  /// counter below the Read shelf again (Allysa, 2026-07-12: "counter and
+  /// record went back to being wrong" after a Goodreads sync). Healing after
+  /// the merge, with the events then pushed, converges every device.
+  bool reconcileFinishedStars() {
     final finished = <String>{
       for (final e in events)
         if (e.type == ReadingEventType.finished && e.bookId != null)

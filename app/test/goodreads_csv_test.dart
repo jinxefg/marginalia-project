@@ -109,6 +109,50 @@ void main() {
       );
     });
 
+    test('categorizes books from their Goodreads shelves', () async {
+      // Header + two rows: a fantasy read and a book with only an
+      // organizational shelf (stays uncategorized).
+      const csv =
+          'Title,Author,ISBN,ISBN13,My Rating,Number of Pages,Date Read,'
+          'Date Added,Bookshelves,Exclusive Shelf,My Review,Private Notes\r\n'
+          'The Name of the Wind,Patrick Rothfuss,="",="9780756404741",5,662,'
+          '2023/01/01,2022/12/01,"fantasy, favorites",read,,\r\n'
+          'Some Memoir,A. Writer,="",="9780000000001",4,200,2023/02/01,'
+          '2023/01/15,"owned, tbr",read,,\r\n';
+
+      final books = parseGoodreadsCsv(csv);
+      expect(books.first.shelves, ['fantasy', 'favorites']);
+
+      final store = MarginaliaStore(InMemoryStorage());
+      await store.load();
+      await store.importGoodreadsBooks(books);
+
+      final wind = store.books.firstWhere((b) => b.title == 'The Name of the Wind');
+      expect(wind.genre, 'Fantasy');
+      final memoir = store.books.firstWhere((b) => b.title == 'Some Memoir');
+      expect(memoir.genre, isNull); // only organizational shelves
+    });
+
+    test('re-import backfills genre onto a book imported blank', () async {
+      final store = MarginaliaStore(InMemoryStorage());
+      await store.load();
+      // First pass: no Bookshelves column at all → book lands uncategorized.
+      const bare =
+          'Title,ISBN13,Exclusive Shelf\r\nDune,="9780441013593",read\r\n';
+      await store.importGoodreadsBooks(parseGoodreadsCsv(bare));
+      expect(store.books.single.genre, isNull);
+
+      // She reshelved on Goodreads and re-synced: now it carries a genre.
+      const tagged =
+          'Title,ISBN13,Bookshelves,Exclusive Shelf\r\n'
+          'Dune,="9780441013593","science-fiction",read\r\n';
+      final (added, updated, _) =
+          await store.importGoodreadsBooks(parseGoodreadsCsv(tagged));
+      expect(added, 0);
+      expect(updated, 1); // genre backfill counts as an update
+      expect(store.books.single.genre, 'Science Fiction');
+    });
+
     test('re-importing the same export is a no-op', () async {
       final store = MarginaliaStore(InMemoryStorage());
       await store.load();
