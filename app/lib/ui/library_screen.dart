@@ -9,6 +9,7 @@ import '../import/goodreads_csv.dart';
 import '../library/shelf_browse.dart';
 import '../library/shelves.dart';
 import '../models/models.dart';
+import '../stats/progress.dart';
 import '../stats/reading_time.dart';
 import '../store/store.dart';
 import '../theme.dart';
@@ -812,16 +813,9 @@ class _ReadingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final notes = store.notesForBook(book.id).length;
     final quotes = store.quotes.where((q) => q.bookId == book.id).length;
-    final pages = store.events
-        .where(
-          (e) =>
-              e.type == ReadingEventType.sessionLogged && e.bookId == book.id,
-        )
-        .fold(0, (n, e) => n + e.pages);
+    final pages = pagesLoggedForBook(store.events, book.id);
     final total = book.pageCount;
-    final progress = (total != null && total > 0 && pages > 0)
-        ? (pages / total).clamp(0.0, 1.0)
-        : null;
+    final progress = readingProgress(pageCount: total, pagesLogged: pages);
     final detail = [
       if (book.genre != null) book.genre!,
       if (quotes > 0) '$quotes quote${quotes == 1 ? '' : 's'}',
@@ -945,7 +939,7 @@ class _ReadingCard extends StatelessWidget {
                             child: InkWell(
                               borderRadius: BorderRadius.circular(20),
                               onTap: () =>
-                                  logSessionDialog(context, book, store),
+                                  updateProgressSheet(context, book, store),
                               child: const Padding(
                                 padding: EdgeInsets.symmetric(
                                   horizontal: 12,
@@ -996,42 +990,192 @@ void showBookSheet(BuildContext context, Book book, MarginaliaStore store) {
   );
 }
 
-Future<void> logSessionDialog(
+/// Update where you are in a book. When the page count is known you drag a
+/// slider to your current page (the natural "I'm on page 240 now") and we log
+/// the forward delta as a reading session; with no page count it falls back to
+/// the old "pages read this session" number. Either way one `sessionLogged`
+/// event lands, so streaks/stats/the progress bar all move from the same
+/// source of truth.
+Future<void> updateProgressSheet(
   BuildContext context,
   Book book,
   MarginaliaStore store,
-) async {
-  final controller = TextEditingController();
-  final pages = await showDialog<int>(
+) {
+  return showModalBottomSheet<void>(
     context: context,
-    builder: (context) => AlertDialog(
-      title: const Text('Log a session'),
-      content: TextField(
-        controller: controller,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => _ProgressSheet(book: book, store: store),
+  );
+}
+
+class _ProgressSheet extends StatefulWidget {
+  const _ProgressSheet({required this.book, required this.store});
+
+  final Book book;
+  final MarginaliaStore store;
+
+  @override
+  State<_ProgressSheet> createState() => _ProgressSheetState();
+}
+
+class _ProgressSheetState extends State<_ProgressSheet> {
+  final _manual = TextEditingController();
+
+  /// Absolute current-page the slider points at. Only meaningful when the
+  /// book has a page count; starts where you already are.
+  late int _target;
+
+  int get _logged => pagesLoggedForBook(widget.store.events, widget.book.id);
+
+  @override
+  void initState() {
+    super.initState();
+    final total = widget.book.pageCount;
+    _target = total == null ? _logged : _logged.clamp(0, total);
+  }
+
+  @override
+  void dispose() {
+    _manual.dispose();
+    super.dispose();
+  }
+
+  Future<void> _logPages(int pages) async {
+    if (pages <= 0) {
+      Navigator.pop(context);
+      return;
+    }
+    await widget.store.logSession(widget.book, pages);
+    if (!mounted) return;
+    Navigator.pop(context);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Logged $pages page${pages == 1 ? '' : 's'}')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final total = widget.book.pageCount;
+    final logged = _logged;
+    // Slider only when there's forward room to it; otherwise the numeric path.
+    final canSlide = total != null && total > 0 && logged < total;
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(20, 18, 20, 20 + bottomInset),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            canSlide ? 'Update progress' : 'Log a session',
+            style: const TextStyle(
+              fontFamily: 'Lora',
+              fontSize: 20,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            widget.book.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 13.5, color: MPalette.inkSoft),
+          ),
+          const SizedBox(height: 18),
+          if (canSlide) ..._sliderBody(total) else ..._manualBody(),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _sliderBody(int total) {
+    final delta = forwardDeltaTo(pagesLogged: _logged, targetPage: _target);
+    final pct = ((_target / total) * 100).round();
+    final left = timeLeft(pageCount: total, pagesLogged: _target);
+    return [
+      Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            'Page $_target of $total · $pct%',
+            style: const TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w600,
+              color: MPalette.ink,
+            ),
+          ),
+          if (left != null)
+            Text(left,
+                style: const TextStyle(fontSize: 12.5, color: MPalette.inkSoft)),
+        ],
+      ),
+      Slider(
+        value: _target.toDouble(),
+        min: 0,
+        max: total.toDouble(),
+        divisions: total,
+        label: '$_target',
+        activeColor: MPalette.accent,
+        onChanged: (v) => setState(() => _target = v.round()),
+      ),
+      Text(
+        delta > 0
+            ? 'Logs $delta page${delta == 1 ? '' : 's'} read'
+            : 'Drag past page $_logged to log a session',
+        style: const TextStyle(fontSize: 12.5, color: MPalette.inkSoft),
+      ),
+      const SizedBox(height: 16),
+      Row(
+        children: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          const Spacer(),
+          FilledButton(
+            onPressed: delta > 0 ? () => _logPages(delta) : null,
+            child: const Text('Update'),
+          ),
+        ],
+      ),
+    ];
+  }
+
+  List<Widget> _manualBody() {
+    final total = widget.book.pageCount;
+    return [
+      if (total != null && total > 0)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Text(
+            'All $total pages logged — add more below, or mark it read.',
+            style: const TextStyle(fontSize: 12.5, color: MPalette.inkSoft),
+          ),
+        ),
+      TextField(
+        controller: _manual,
         autofocus: true,
         keyboardType: TextInputType.number,
-        decoration: const InputDecoration(labelText: 'Pages read'),
+        decoration: const InputDecoration(labelText: 'Pages read this session'),
+        onSubmitted: (_) => _logPages(int.tryParse(_manual.text.trim()) ?? 0),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () =>
-              Navigator.pop(context, int.tryParse(controller.text.trim())),
-          child: const Text('Log'),
-        ),
-      ],
-    ),
-  );
-  if (pages != null && pages > 0) {
-    await store.logSession(book, pages);
-    if (context.mounted) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('Logged $pages pages')));
-    }
+      const SizedBox(height: 16),
+      Row(
+        children: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          const Spacer(),
+          FilledButton(
+            onPressed: () => _logPages(int.tryParse(_manual.text.trim()) ?? 0),
+            child: const Text('Log'),
+          ),
+        ],
+      ),
+    ];
   }
 }
 
@@ -1231,7 +1375,7 @@ class BookSheet extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   FilledButton.icon(
-                    onPressed: () => logSessionDialog(context, book, store),
+                    onPressed: () => updateProgressSheet(context, book, store),
                     icon: const Icon(LucideIcons.plus, size: 18),
                     label: const Text('Log pages read'),
                   ),
