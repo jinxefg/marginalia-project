@@ -8,6 +8,7 @@ import '../stats/goal.dart';
 import '../stats/stats.dart';
 import '../store/store.dart';
 import '../theme.dart';
+import 'recap_screen.dart';
 
 /// Milestones: streak momentum, badges, and the quiet record. The sky
 /// lives on its own tab now (Allysa, 2026-07-10) — this page is what's
@@ -47,6 +48,8 @@ class _StatsScreenState extends State<StatsScreen> {
                 longest: longestStreak(events),
                 hasEverRead: activityDays(events).isNotEmpty,
               ),
+              const SizedBox(height: 16),
+              _RecapEntry(store: widget.store),
               const SizedBox(height: 24),
               _GoalSection(store: widget.store),
               const SizedBox(height: 24),
@@ -102,6 +105,71 @@ class _StatsScreenState extends State<StatsScreen> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Entry to the Year in Review — a small gilded banner on its own patch of
+/// night sky. Taps through to the shareable recap card (stats/recap.dart).
+class _RecapEntry extends StatelessWidget {
+  const _RecapEntry({required this.store});
+
+  final MarginaliaStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => RecapScreen(store: store),
+        ),
+      ),
+      child: Ink(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF171046), Color(0xFF3B2F72)],
+          ),
+          border: Border.all(color: MPalette.gold.withValues(alpha: 0.5)),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          child: Row(
+            children: [
+              const Icon(LucideIcons.sparkles, size: 20, color: MPalette.gold),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text(
+                      'Year in the stars',
+                      style: TextStyle(
+                        fontFamily: 'Lora',
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                      ),
+                    ),
+                    Text(
+                      'Your reading year, gathered into one card to share.',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Colors.white.withValues(alpha: 0.75),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Icon(LucideIcons.chevronRight,
+                  size: 16, color: Colors.white.withValues(alpha: 0.7)),
+            ],
+          ),
+        ),
       ),
     );
   }
