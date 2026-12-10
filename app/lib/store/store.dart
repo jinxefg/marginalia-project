@@ -74,22 +74,28 @@ class MarginaliaStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The whole library as one JSON-ready document — the exact shape written
+  /// to storage. Single source of truth so a backup export (see
+  /// `export/library_export.dart`) can never drift from what's persisted,
+  /// and a future restore can load it straight back through [load].
+  Map<String, dynamic> toDocument() => {
+        'version': 1,
+        'books': [for (final b in books) b.toJson()],
+        'quotes': [for (final q in quotes) q.toJson()],
+        'notes': [for (final n in notes) n.toJson()],
+        'events': [for (final e in events) e.toJson()],
+        'quoteTombstones': {
+          for (final e in quoteTombstones.entries)
+            e.key: e.value.toUtc().toIso8601String(),
+        },
+        'noteTombstones': {
+          for (final e in noteTombstones.entries)
+            e.key: e.value.toUtc().toIso8601String(),
+        },
+      };
+
   Future<void> _persist() async {
-    await _storage.write(jsonEncode({
-      'version': 1,
-      'books': [for (final b in books) b.toJson()],
-      'quotes': [for (final q in quotes) q.toJson()],
-      'notes': [for (final n in notes) n.toJson()],
-      'events': [for (final e in events) e.toJson()],
-      'quoteTombstones': {
-        for (final e in quoteTombstones.entries)
-          e.key: e.value.toUtc().toIso8601String(),
-      },
-      'noteTombstones': {
-        for (final e in noteTombstones.entries)
-          e.key: e.value.toUtc().toIso8601String(),
-      },
-    }));
+    await _storage.write(jsonEncode(toDocument()));
   }
 
   /// For the sync engine: it mutates books/quotes/events/tombstones directly

@@ -48,7 +48,7 @@ class _HomeShellState extends State<HomeShell> {
             child: SkyScreen(store: widget.store),
           ),
           StatsScreen(store: widget.store),
-          AccountScreen(sync: widget.sync),
+          AccountScreen(store: widget.store, sync: widget.sync),
         ],
       ),
       bottomNavigationBar: NavigationBar(

@@ -3,17 +3,21 @@ import 'package:flutter/services.dart';
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
 import '../config.dart';
+import '../store/store.dart';
 import '../sync/auth_errors.dart';
 import '../sync/notes_migration.dart';
 import '../sync/sync_service.dart';
 import '../theme.dart';
+import 'export_card.dart';
 
 /// Account + sync. Three states: sync not configured in this build (no
 /// SyncService exists), signed out (magic link / Google), and signed in
-/// (status, manual sync, sign out).
+/// (status, manual sync, sign out). The backup/export panel shows in every
+/// state — it works on-device, with no account and no network.
 class AccountScreen extends StatelessWidget {
-  const AccountScreen({super.key, this.sync});
+  const AccountScreen({super.key, required this.store, this.sync});
 
+  final MarginaliaStore store;
   final SyncService? sync;
 
   @override
@@ -21,11 +25,11 @@ class AccountScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Account')),
       body: sync == null
-          ? const _NotConfigured()
+          ? _NotConfigured(store: store)
           : ListenableBuilder(
               listenable: sync!,
               builder: (context, _) => sync!.signedIn
-                  ? _SignedIn(sync: sync!)
+                  ? _SignedIn(sync: sync!, store: store)
                   : _SignedOut(sync: sync!),
             ),
     );
@@ -33,30 +37,30 @@ class AccountScreen extends StatelessWidget {
 }
 
 class _NotConfigured extends StatelessWidget {
-  const _NotConfigured();
+  const _NotConfigured({required this.store});
+
+  final MarginaliaStore store;
 
   @override
   Widget build(BuildContext context) {
-    return const Center(
-      child: Padding(
-        padding: EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(LucideIcons.cloudOff, size: 56, color: MPalette.inkSoft),
-            SizedBox(height: 16),
-            Text(
-              'Sync is not switched on in this build.\n'
-              'Your library lives safely on this device;\n'
-              'accounts and cross-device sync are coming.',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: MPalette.inkSoft, height: 1.5),
-            ),
-            SizedBox(height: 24),
-            _BuildStamp(),
-          ],
+    return ListView(
+      padding: const EdgeInsets.all(24),
+      children: [
+        const SizedBox(height: 8),
+        const Icon(LucideIcons.cloudOff, size: 56, color: MPalette.inkSoft),
+        const SizedBox(height: 16),
+        const Text(
+          'Sync is not switched on in this build.\n'
+          'Your library lives safely on this device;\n'
+          'accounts and cross-device sync are coming.',
+          textAlign: TextAlign.center,
+          style: TextStyle(color: MPalette.inkSoft, height: 1.5),
         ),
-      ),
+        const SizedBox(height: 24),
+        ExportCard(store: store),
+        const SizedBox(height: 24),
+        const _BuildStamp(),
+      ],
     );
   }
 }
@@ -319,9 +323,10 @@ class _SignedOutState extends State<_SignedOut> {
 }
 
 class _SignedIn extends StatefulWidget {
-  const _SignedIn({required this.sync});
+  const _SignedIn({required this.sync, required this.store});
 
   final SyncService sync;
+  final MarginaliaStore store;
 
   @override
   State<_SignedIn> createState() => _SignedInState();
@@ -568,6 +573,8 @@ class _SignedInState extends State<_SignedIn> {
                   ),
                 ),
         ),
+        const SizedBox(height: 24),
+        ExportCard(store: widget.store),
         const SizedBox(height: 32),
         OutlinedButton.icon(
           onPressed: () => sync.signOut(),
