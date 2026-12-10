@@ -9,6 +9,7 @@ import '../sync/notes_migration.dart';
 import '../sync/sync_service.dart';
 import '../theme.dart';
 import 'export_card.dart';
+import 'restore_card.dart';
 
 /// Account + sync. Three states: sync not configured in this build (no
 /// SyncService exists), signed out (magic link / Google), and signed in
@@ -58,6 +59,8 @@ class _NotConfigured extends StatelessWidget {
         ),
         const SizedBox(height: 24),
         ExportCard(store: store),
+        const SizedBox(height: 16),
+        RestoreCard(store: store),
         const SizedBox(height: 24),
         const _BuildStamp(),
       ],
