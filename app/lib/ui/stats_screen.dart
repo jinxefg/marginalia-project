@@ -3,11 +3,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart' hide Badge;
 import 'package:lucide_icons_flutter/lucide_icons.dart';
 
+import '../models/models.dart';
 import '../stats/badges.dart';
 import '../stats/goal.dart';
 import '../stats/stats.dart';
 import '../store/store.dart';
 import '../theme.dart';
+import 'timeline_screen.dart';
 
 /// Milestones: streak momentum, badges, and the quiet record. The sky
 /// lives on its own tab now (Allysa, 2026-07-10) — this page is what's
@@ -47,6 +49,8 @@ class _StatsScreenState extends State<StatsScreen> {
                 longest: longestStreak(events),
                 hasEverRead: activityDays(events).isNotEmpty,
               ),
+              const SizedBox(height: 16),
+              _ReadingLogLink(store: widget.store),
               const SizedBox(height: 24),
               _GoalSection(store: widget.store),
               const SizedBox(height: 24),
@@ -431,6 +435,63 @@ class _MomentumLine extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Doorway to the reading log — the "what I read, and when" timeline built
+/// from read dates. Styled like the goal's quiet invitation card.
+class _ReadingLogLink extends StatelessWidget {
+  const _ReadingLogLink({required this.store});
+
+  final MarginaliaStore store;
+
+  @override
+  Widget build(BuildContext context) {
+    final finished =
+        store.books.where((b) => b.status == BookStatus.finished).length;
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: () => Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => TimelineScreen(store: store),
+        ),
+      ),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: MPalette.line),
+        ),
+        child: Row(
+          children: [
+            const Icon(LucideIcons.calendarClock, size: 20, color: MPalette.accent),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'Reading log',
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: MPalette.ink,
+                    ),
+                  ),
+                  Text(
+                    finished > 0
+                        ? 'What you read, and when — month by month'
+                        : 'What you read, and when — once you finish one',
+                    style: const TextStyle(fontSize: 12.5, color: MPalette.inkSoft),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(LucideIcons.chevronRight, size: 16, color: MPalette.inkSoft),
+          ],
+        ),
+      ),
     );
   }
 }
