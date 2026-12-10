@@ -1269,6 +1269,8 @@ class BookSheet extends StatelessWidget {
             listenable: store,
             builder: (context, _) {
               final notes = store.notesForBook(book.id);
+              final rating = store.ratingOf(book.id);
+              final review = store.reviewOf(book.id);
               final quoteCount = store.quotes
                   .where((q) => q.bookId == book.id)
                   .length;
@@ -1382,6 +1384,70 @@ class BookSheet extends StatelessWidget {
                   const SizedBox(height: 20),
                   Row(
                     children: [
+                      const Text(
+                        'Rating',
+                        style: TextStyle(color: MPalette.inkSoft),
+                      ),
+                      const SizedBox(width: 10),
+                      _StarRating(
+                        rating: rating,
+                        onRate: (r) => store.rateBook(book, r),
+                      ),
+                      if (rating > 0) ...[
+                        const Spacer(),
+                        TextButton(
+                          onPressed: () => store.rateBook(book, 0),
+                          style: TextButton.styleFrom(
+                            visualDensity: VisualDensity.compact,
+                            foregroundColor: MPalette.inkSoft,
+                          ),
+                          child: const Text('Clear'),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Quick review',
+                          style: TextStyle(
+                            fontFamily: 'Lora',
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      TextButton.icon(
+                        onPressed: () => _editReview(context),
+                        icon: Icon(
+                          review.isEmpty
+                              ? LucideIcons.plus
+                              : LucideIcons.pencilLine,
+                          size: 18,
+                        ),
+                        label: Text(review.isEmpty ? 'Add' : 'Edit'),
+                      ),
+                    ],
+                  ),
+                  if (review.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 2, bottom: 6),
+                      child: Text(
+                        'No quick take yet — a line or two on how it landed.',
+                        style: TextStyle(color: MPalette.inkSoft),
+                      ),
+                    )
+                  else
+                    _QuickReviewCard(
+                      review: review,
+                      onEdit: () => _editReview(context),
+                      onClear: () => store.setReview(book, ''),
+                    ),
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
                       const Expanded(
                         child: Text(
                           'Notes',
@@ -1440,6 +1506,111 @@ class BookSheet extends StatelessWidget {
       isScrollControlled: true,
       useSafeArea: true,
       builder: (_) => NoteSheet(store: store, book: book, note: note),
+    );
+  }
+
+  Future<void> _editReview(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => QuickReviewSheet(store: store, book: book),
+    );
+  }
+}
+
+/// A row of five tappable stars. Gold = rated, faint = empty; tap a star to
+/// set that rating. Clearing is a separate affordance (the "Clear" button on
+/// the book sheet) so a tap can't be an accidental wipe.
+class _StarRating extends StatelessWidget {
+  const _StarRating({required this.rating, required this.onRate});
+
+  final int rating;
+  final ValueChanged<int> onRate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 1; i <= 5; i++)
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            constraints: const BoxConstraints(),
+            tooltip: '$i star${i == 1 ? '' : 's'}',
+            onPressed: () => onRate(i),
+            icon: Icon(
+              i <= rating ? Icons.star_rounded : Icons.star_outline_rounded,
+              size: 28,
+              color: i <= rating
+                  ? MPalette.gold
+                  : MPalette.inkSoft.withValues(alpha: 0.4),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// The saved quick review on a book — serif and italic so it reads as a
+/// voice, distinct from the plainer notes below it.
+class _QuickReviewCard extends StatelessWidget {
+  const _QuickReviewCard({
+    required this.review,
+    required this.onEdit,
+    required this.onClear,
+  });
+
+  final String review;
+  final VoidCallback onEdit;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 12, 6, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              review,
+              style: const TextStyle(
+                fontFamily: 'Lora',
+                fontStyle: FontStyle.italic,
+                height: 1.45,
+              ),
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                IconButton(
+                  tooltip: 'Edit',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(
+                    LucideIcons.pencilLine,
+                    size: 18,
+                    color: MPalette.inkSoft,
+                  ),
+                  onPressed: onEdit,
+                ),
+                IconButton(
+                  tooltip: 'Clear',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(
+                    LucideIcons.trash2,
+                    size: 18,
+                    color: MPalette.inkSoft,
+                  ),
+                  onPressed: onClear,
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1693,6 +1864,84 @@ class _NoteSheetState extends State<NoteSheet> {
               minLines: 4,
               decoration: const InputDecoration(
                 hintText: 'Thoughts, reactions, things worth remembering…',
+              ),
+            ),
+            const SizedBox(height: 14),
+            FilledButton(onPressed: _save, child: const Text('Save')),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Write or edit a book's quick review — one short free-text take. Unlike
+/// notes (a list), a book has exactly one review; saving replaces it, and an
+/// emptied field clears it.
+class QuickReviewSheet extends StatefulWidget {
+  const QuickReviewSheet({
+    super.key,
+    required this.store,
+    required this.book,
+  });
+
+  final MarginaliaStore store;
+  final Book book;
+
+  @override
+  State<QuickReviewSheet> createState() => _QuickReviewSheetState();
+}
+
+class _QuickReviewSheetState extends State<QuickReviewSheet> {
+  late final TextEditingController _text = TextEditingController(
+    text: widget.store.reviewOf(widget.book.id),
+  );
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    await widget.store.setReview(widget.book, _text.text);
+    if (mounted) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Quick review',
+              style: TextStyle(
+                fontFamily: 'Lora',
+                fontSize: 20,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              widget.book.title,
+              style: const TextStyle(color: MPalette.inkSoft),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _text,
+              autofocus: true,
+              maxLines: 6,
+              minLines: 3,
+              decoration: const InputDecoration(
+                hintText: 'A line or two — how did it land?',
               ),
             ),
             const SizedBox(height: 14),

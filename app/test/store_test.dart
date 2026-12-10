@@ -81,6 +81,68 @@ void main() {
     ]);
   });
 
+  test('rateBook: records a rated event, latest wins, 0 clears', () async {
+    final storage = InMemoryStorage();
+    final store = MarginaliaStore(storage);
+    await store.load();
+    final book = await store.addBook(Book(id: 'b1', title: 'B'));
+
+    expect(store.ratingOf('b1'), 0); // unrated to start
+
+    await store.rateBook(book, 4);
+    expect(store.ratingOf('b1'), 4);
+
+    await store.rateBook(book, 2); // change of heart — latest wins
+    expect(store.ratingOf('b1'), 2);
+
+    // Same value again is a no-op (no second event).
+    final before = store.events.length;
+    await store.rateBook(book, 2);
+    expect(store.events.length, before);
+
+    await store.rateBook(book, 0); // clear
+    expect(store.ratingOf('b1'), 0);
+
+    // Out-of-range is clamped.
+    await store.rateBook(book, 9);
+    expect(store.ratingOf('b1'), 5);
+
+    // Survives a reload — it's in the log.
+    final reloaded = MarginaliaStore(storage);
+    await reloaded.load();
+    expect(reloaded.ratingOf('b1'), 5);
+    expect(
+      reloaded.events.where((e) => e.type == ReadingEventType.rated),
+      isNotEmpty,
+    );
+  });
+
+  test('setReview: single free-text review, latest wins, empty clears', () async {
+    final storage = InMemoryStorage();
+    final store = MarginaliaStore(storage);
+    await store.load();
+    final book = await store.addBook(Book(id: 'b1', title: 'B'));
+
+    expect(store.reviewOf('b1'), '');
+
+    await store.setReview(book, '  Luminous and strange.  '); // trimmed
+    expect(store.reviewOf('b1'), 'Luminous and strange.');
+
+    await store.setReview(book, 'Still thinking about it.'); // replaces
+    expect(store.reviewOf('b1'), 'Still thinking about it.');
+
+    final before = store.events.length;
+    await store.setReview(book, 'Still thinking about it.'); // no-op
+    expect(store.events.length, before);
+
+    await store.setReview(book, '   '); // clears
+    expect(store.reviewOf('b1'), '');
+
+    final reloaded = MarginaliaStore(storage);
+    await reloaded.load();
+    expect(reloaded.reviewOf('b1'), '');
+  });
+
   test('kindle import creates books + quotes with original dates', () async {
     final store = MarginaliaStore(InMemoryStorage());
     await store.load();

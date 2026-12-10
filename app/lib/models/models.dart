@@ -185,6 +185,7 @@ enum ReadingEventType {
   finished,
   quoteSaved, // data: {'quoteId': String}
   rated, // data: {'rating': int 1..5}
+  reviewed, // data: {'review': String} — a book's quick review, latest wins
   noteAdded, // data: {'noteId': String}
   goalSet, // data: {'year': int, 'unit': 'books'|'pages', 'target': int}
 }

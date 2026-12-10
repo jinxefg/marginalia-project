@@ -89,6 +89,23 @@ void main() {
     expect(report.pushed, 5);
   });
 
+  test('rating + quick review ride the event path to another device', () async {
+    final a = await freshStore();
+    final remote = FakeRemote();
+    final book = await a.addBook(Book(id: 'b1', title: 'Piranesi'));
+    await a.rateBook(book, 5);
+    await a.setReview(book, 'A house made of statues and tides.');
+    await SyncEngine(a, remote).sync();
+
+    // They land as generic event rows — no new table, no schema change.
+    expect(remote.events.length, 3); // bookAdded + rated + reviewed
+
+    final b = await freshStore();
+    await SyncEngine(b, remote).sync();
+    expect(b.ratingOf('b1'), 5);
+    expect(b.reviewOf('b1'), 'A house made of statues and tides.');
+  });
+
   test('second device pulls everything, then a re-sync is a no-op', () async {
     final a = await freshStore();
     final remote = FakeRemote();

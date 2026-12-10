@@ -496,6 +496,44 @@ class MarginaliaStore extends ChangeNotifier {
     return rating;
   }
 
+  /// Set (or change) this book's star rating, 0..5. A `rated` event is
+  /// appended — rating is derived from the log and already syncs, so this
+  /// needs no schema change. 0 clears it (latest-wins makes `ratingOf`
+  /// read back 0). A no-op if the rating is unchanged.
+  Future<void> rateBook(Book book, int rating) async {
+    final next = rating.clamp(0, 5);
+    if (ratingOf(book.id) == next) return;
+    _record(ReadingEventType.rated, bookId: book.id, data: {'rating': next});
+    await _persist();
+    notifyListeners();
+  }
+
+  /// This book's quick review, or '' if none — latest `reviewed` event wins,
+  /// derived from the log exactly like [ratingOf].
+  String reviewOf(String bookId) {
+    var review = '';
+    DateTime? at;
+    for (final e in events) {
+      if (e.type != ReadingEventType.reviewed || e.bookId != bookId) continue;
+      if (at == null || !e.at.isBefore(at)) {
+        at = e.at;
+        review = (e.data['review'] as String?) ?? review;
+      }
+    }
+    return review;
+  }
+
+  /// Set (or change) this book's quick review. Appends a `reviewed` event —
+  /// same event-log/sync path as rating, no schema change. An empty string
+  /// clears it. A no-op if the text is unchanged.
+  Future<void> setReview(Book book, String text) async {
+    final next = text.trim();
+    if (reviewOf(book.id) == next) return;
+    _record(ReadingEventType.reviewed, bookId: book.id, data: {'review': next});
+    await _persist();
+    notifyListeners();
+  }
+
   /// When this book was most recently finished, or null if it never was —
   /// the sort key for "recently read". Latest `finished` event wins.
   DateTime? finishedAtOf(String bookId) {
