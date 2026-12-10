@@ -13,6 +13,7 @@ import '../stats/progress.dart';
 import '../stats/reading_time.dart';
 import '../store/store.dart';
 import '../theme.dart';
+import 'next_pick_sheet.dart';
 import 'stardust.dart';
 
 /// The library: Currently Reading up top as a rich list, then each shelf's
@@ -343,6 +344,14 @@ class _ShelfGenreGrid extends StatelessWidget {
                   style: const TextStyle(fontSize: 13, color: MPalette.inkSoft),
                 ),
               const Spacer(),
+              if (total > 0 && status == BookStatus.wantToRead)
+                IconButton(
+                  tooltip: 'What should I read next?',
+                  visualDensity: VisualDensity.compact,
+                  icon: const Icon(LucideIcons.sparkles, size: 18,
+                      color: MPalette.gold),
+                  onPressed: () => showNextPick(context, store),
+                ),
               if (total > 0)
                 IconButton(
                   tooltip: 'Search & sort $title',
